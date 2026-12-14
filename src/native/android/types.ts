@@ -32,20 +32,45 @@ export interface NativeChargingState {
   isBatterySaverOn: boolean;
 }
 
-export type PhysicalOrientationState =
-  | 'portrait'
-  | 'landscape_left'
-  | 'landscape_right'
-  | 'face_up'
-  | 'face_down'
-  | 'unknown';
+export type PlacementClassification =
+  | 'PORTRAIT'
+  | 'LANDSCAPE_LEFT'
+  | 'LANDSCAPE_RIGHT'
+  | 'MOVING'
+  | 'STABLE_PLACED'
+  | 'FACE_UP'
+  | 'FACE_DOWN'
+  | 'UNKNOWN';
 
-export interface NativeOrientationState {
+export interface NativePlacementState {
+  classification: PlacementClassification;
   orientation: 'landscape' | 'portrait';
-  physicalState: PhysicalOrientationState;
+  isLandscape: boolean;
+  isStablePlaced: boolean;
+  isMoving: boolean;
+  confidence: number;
   rotationDegrees: number;
-  isFlat: boolean;
-  isStable: boolean;
+  angularVelocityRms: number;
+  linearAccelVariance: number;
+  timestampMs: number;
+}
+
+export interface NativeScreenLockState {
+  isScreenOn: boolean;
+  isKeyguardLocked: boolean;
+  isDeviceSecurelyLocked: boolean;
+  lockStateLabel: string;
+}
+
+export interface NativeStandByDiagnostics {
+  managerState: string;
+  rejectionReason: string;
+  isCharging: boolean;
+  chargingType: string;
+  placement: NativePlacementState;
+  screenLock: NativeScreenLockState;
+  isBackgroundServiceRunning: boolean;
+  recentLogs: string[];
 }
 
 export type AudioOutputCategory =
@@ -66,10 +91,19 @@ export interface NativeAudioOutput {
 export interface NativeSystemStatus {
   charging: NativeChargingState;
   orientation?: NativeOrientationState;
+  placement?: NativePlacementState;
   audioOutput?: NativeAudioOutput;
   isWifiConnected: boolean;
   isNetworkConnected: boolean;
   isBackgroundServiceRunning?: boolean;
+}
+
+export interface NativeOrientationState {
+  orientation: 'landscape' | 'portrait';
+  physicalState: string;
+  rotationDegrees: number;
+  isFlat: boolean;
+  isStable: boolean;
 }
 
 export interface NativePermissionStatus {
@@ -97,6 +131,7 @@ export interface DashLockNativeInterface {
   stopMonitoring(): Promise<boolean>;
   getCurrentMusicSession(): Promise<NativeMusicSession | null>;
   getAudioOutput(): Promise<NativeAudioOutput>;
+  getStandByDiagnostics(): Promise<NativeStandByDiagnostics>;
   getPendingStandByTrigger(): Promise<string | null>;
   dispatchMediaAction(action: MediaTransportAction, seekPositionMs?: number): Promise<boolean>;
   getSystemStatus(): Promise<NativeSystemStatus>;
@@ -110,6 +145,10 @@ export interface DashLockNativeInterface {
     requireLockScreen: boolean,
     stabilityDurationMs: number,
     backgroundMonitoringEnabled: boolean,
+    exitOnPickup: boolean,
+    reactivationDelayMs: number,
+    movementSensitivity: string,
+    orientationToleranceDeg: number,
   ): Promise<boolean>;
   setStandByVisible(visible: boolean): Promise<boolean>;
   markStandByExited(): Promise<boolean>;

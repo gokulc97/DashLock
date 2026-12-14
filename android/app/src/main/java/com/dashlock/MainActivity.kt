@@ -6,7 +6,7 @@ import android.os.Bundle
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
-import com.dashlock.native.StandByCoordinator
+import com.dashlock.native.StandByActivationManager
 import com.facebook.react.ReactActivity
 import com.facebook.react.ReactActivityDelegate
 import com.facebook.react.defaults.DefaultNewArchitectureEntryPoint.fabricEnabled
@@ -37,8 +37,8 @@ class MainActivity : ReactActivity() {
 
     private fun handleStandByIntent(intent: Intent?) {
         val reason = intent?.getStringExtra("dashlock_standby_trigger") ?: return
-        val coordinator = StandByCoordinator.getInstance(applicationContext)
-        coordinator.onStandByTrigger?.invoke(reason)
+        val manager = StandByActivationManager.getInstance(applicationContext)
+        manager.onStandByTrigger?.invoke(reason)
         pendingTriggerReason = reason
     }
 

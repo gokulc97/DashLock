@@ -13,8 +13,8 @@ class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         val action = intent?.action ?: return
         if (action == Intent.ACTION_BOOT_COMPLETED || action == Intent.ACTION_MY_PACKAGE_REPLACED) {
-            val coordinator = StandByCoordinator.getInstance(context)
-            if (coordinator.backgroundMonitoringEnabled && coordinator.enabled) {
+            val cfg = StandByStateRepository.getInstance(context).loadConfig()
+            if (cfg.backgroundMonitoringEnabled && cfg.enabled) {
                 val serviceIntent = Intent(context, StandByForegroundService::class.java)
                 try {
                     ContextCompat.startForegroundService(context, serviceIntent)

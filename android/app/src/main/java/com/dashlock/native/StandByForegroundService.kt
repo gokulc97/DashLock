@@ -13,37 +13,58 @@ import androidx.core.app.NotificationCompat
 import com.dashlock.MainActivity
 
 /**
- * Dedicated Kotlin Foreground Service that keeps charging detection, physical orientation
- * sensor monitoring, MediaSession tracking, and audio output routing alive independently
- * of whether the React Native UI is open or closed.
+ * Dedicated Kotlin Foreground Service owning:
+ * - ChargingReceiver
+ * - PhysicalPlacementDetector (multi-sensor fusion with adaptive sampling)
+ * - ScreenLockMonitor (ACTION_SCREEN_OFF / ON / USER_PRESENT + KeyguardManager)
+ * - StandByActivationManager state machine
+ * - MediaSessionTracker & AudioOutputMonitor
+ *
+ * Runs independently of whether the React Native UI is open or closed.
  */
 class StandByForegroundService : Service() {
 
     private var chargingReceiver: ChargingReceiver? = null
-    private var orientationMonitor: OrientationMonitor? = null
+    private var placementDetector: PhysicalPlacementDetector? = null
+    private var screenLockMonitor: ScreenLockMonitor? = null
 
     override fun onCreate() {
         super.onCreate()
         isRunning = true
         startForeground(NOTIFICATION_ID, buildNotification())
 
+        val manager = StandByActivationManager.getInstance(applicationContext)
+
         val receiver = ChargingReceiver()
         registerReceiver(receiver, ChargingReceiver.createIntentFilter())
         chargingReceiver = receiver
 
-        val coordinator = StandByCoordinator.getInstance(applicationContext)
-        val monitor = OrientationMonitor(applicationContext) { }
-        monitor.stabilityDurationMs = coordinator.stabilityDurationMs
-        monitor.start()
-        orientationMonitor = monitor
+        val detector = PhysicalPlacementDetector(applicationContext) { placement ->
+            manager.onPlacementUpdated(placement)
+        }
+        applySensitivity(detector, manager.config)
+        placementDetector = detector
+
+        manager.onSamplingModeRequested = { mode ->
+            detector.setSamplingMode(mode)
+        }
+
+        val lockMonitor = ScreenLockMonitor(applicationContext) { lockState ->
+            manager.onScreenLockUpdated(lockState)
+        }
+        lockMonitor.start()
+        screenLockMonitor = lockMonitor
+
+        // Trigger initial evaluation
+        manager.onChargingUpdated(ChargingReceiver.readCurrentState(applicationContext))
 
         MediaSessionTracker.getInstance(applicationContext).startTracking()
         AudioOutputMonitor.getInstance(applicationContext).start()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val coordinator = StandByCoordinator.getInstance(applicationContext)
-        orientationMonitor?.stabilityDurationMs = coordinator.stabilityDurationMs
+        val manager = StandByActivationManager.getInstance(applicationContext)
+        placementDetector?.let { applySensitivity(it, manager.config) }
         return START_STICKY
     }
 
@@ -56,12 +77,39 @@ class StandByForegroundService : Service() {
             }
         }
         chargingReceiver = null
-        orientationMonitor?.stop()
-        orientationMonitor = null
+        placementDetector?.setSamplingMode(PhysicalPlacementDetector.SamplingMode.IDLE)
+        placementDetector = null
+        screenLockMonitor?.stop()
+        screenLockMonitor = null
         super.onDestroy()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    private fun applySensitivity(detector: PhysicalPlacementDetector, cfg: StandByNativeConfig) {
+        detector.stabilityDurationMs = cfg.stabilityDurationMs
+        detector.orientationToleranceDeg = cfg.orientationToleranceDeg
+        when (cfg.movementSensitivity) {
+            "low" -> {
+                detector.angularVelocityThreshold = 0.14f
+                detector.accelVarianceThreshold = 0.12f
+                detector.pickupAccelThreshold = 1.6f
+                detector.pickupGyroThreshold = 0.7f
+            }
+            "high" -> {
+                detector.angularVelocityThreshold = 0.04f
+                detector.accelVarianceThreshold = 0.03f
+                detector.pickupAccelThreshold = 0.75f
+                detector.pickupGyroThreshold = 0.28f
+            }
+            else -> {
+                detector.angularVelocityThreshold = 0.08f
+                detector.accelVarianceThreshold = 0.06f
+                detector.pickupAccelThreshold = 1.15f
+                detector.pickupGyroThreshold = 0.45f
+            }
+        }
+    }
 
     private fun buildNotification(): Notification {
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -87,8 +135,8 @@ class StandByForegroundService : Service() {
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_media_play)
-            .setContentTitle("DashLock StandBy Monitoring")
-            .setContentText("Ready for horizontal charging & music lyrics")
+            .setContentTitle("DashLock Intelligent StandBy")
+            .setContentText("Monitoring charging, placement & lock state")
             .setOngoing(true)
             .setContentIntent(pendingIntent)
             .build()

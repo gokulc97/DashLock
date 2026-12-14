@@ -30,11 +30,12 @@ export const RootNavigator: React.FC = () => {
   const standByActive = useStandByStore(s => s.isActive);
 
   useEffect(() => {
-    if (standByActive && navRef.current?.isReady()) {
-      const current = navRef.current.getCurrentRoute()?.name;
-      if (current !== 'StandByDashboard') {
-        navRef.current.navigate('StandByDashboard');
-      }
+    if (!navRef.current?.isReady()) return;
+    const current = navRef.current.getCurrentRoute()?.name;
+    if (standByActive && current !== 'StandByDashboard') {
+      navRef.current.navigate('StandByDashboard');
+    } else if (!standByActive && current === 'StandByDashboard' && navRef.current.canGoBack()) {
+      navRef.current.goBack();
     }
   }, [standByActive]);
 

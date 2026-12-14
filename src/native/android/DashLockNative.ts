@@ -8,6 +8,7 @@ import {
   NativeMusicSession,
   NativeOrientationState,
   NativePermissionStatus,
+  NativeStandByDiagnostics,
   NativeSystemStatus,
 } from './types';
 
@@ -30,6 +31,8 @@ export const DashLockNative: DashLockNativeInterface & {
   onOrientationChanged(cb: (state: NativeOrientationState) => void): () => void;
   onAudioOutputChanged(cb: (output: NativeAudioOutput) => void): () => void;
   onStandByTriggered(cb: (payload: {reason: string}) => void): () => void;
+  onStandBySuspended(cb: (payload: {reason: string}) => void): () => void;
+  onStandByStateChanged(cb: (diag: NativeStandByDiagnostics) => void): () => void;
 } = {
   isNativeAvailable,
 
@@ -46,6 +49,11 @@ export const DashLockNative: DashLockNativeInterface & {
 
   getAudioOutput: () =>
     isNativeAvailable && nativeModule ? nativeModule.getAudioOutput() : mockBridge.getAudioOutput(),
+
+  getStandByDiagnostics: () =>
+    isNativeAvailable && nativeModule
+      ? nativeModule.getStandByDiagnostics()
+      : mockBridge.getStandByDiagnostics(),
 
   getPendingStandByTrigger: () =>
     isNativeAvailable && nativeModule
@@ -86,6 +94,10 @@ export const DashLockNative: DashLockNativeInterface & {
     requireLockScreen: boolean,
     stabilityDurationMs: number,
     backgroundMonitoringEnabled: boolean,
+    exitOnPickup: boolean,
+    reactivationDelayMs: number,
+    movementSensitivity: string,
+    orientationToleranceDeg: number,
   ) =>
     isNativeAvailable && nativeModule
       ? nativeModule.setStandByConfig(
@@ -94,6 +106,10 @@ export const DashLockNative: DashLockNativeInterface & {
           requireLockScreen,
           stabilityDurationMs,
           backgroundMonitoringEnabled,
+          exitOnPickup,
+          reactivationDelayMs,
+          movementSensitivity,
+          orientationToleranceDeg,
         )
       : mockBridge.setStandByConfig(),
 
@@ -160,5 +176,21 @@ export const DashLockNative: DashLockNativeInterface & {
       return () => sub.remove();
     }
     return mockBridge.onStandByTriggered(cb);
+  },
+
+  onStandBySuspended(cb) {
+    if (emitter) {
+      const sub = emitter.addListener('StandBySuspended', cb);
+      return () => sub.remove();
+    }
+    return mockBridge.onStandBySuspended(cb);
+  },
+
+  onStandByStateChanged(cb) {
+    if (emitter) {
+      const sub = emitter.addListener('StandByStateChanged', cb);
+      return () => sub.remove();
+    }
+    return mockBridge.onStandByStateChanged(cb);
   },
 };

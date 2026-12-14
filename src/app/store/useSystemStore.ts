@@ -3,6 +3,7 @@ import {
   NativeChargingState,
   NativeOrientationState,
   NativePermissionStatus,
+  NativeStandByDiagnostics,
 } from '@/native/android/types';
 import {create} from 'zustand';
 
@@ -10,6 +11,7 @@ interface SystemStore {
   charging: NativeChargingState;
   orientation: NativeOrientationState;
   audioOutput: NativeAudioOutput;
+  diagnostics: NativeStandByDiagnostics | null;
   isWifiConnected: boolean;
   isNetworkConnected: boolean;
   isBackgroundServiceRunning: boolean;
@@ -17,6 +19,7 @@ interface SystemStore {
   setCharging: (c: NativeChargingState) => void;
   setOrientation: (o: NativeOrientationState) => void;
   setAudioOutput: (a: NativeAudioOutput) => void;
+  setDiagnostics: (d: NativeStandByDiagnostics) => void;
   setNetwork: (wifi: boolean, connected: boolean, bgRunning?: boolean) => void;
   setPermissions: (p: NativePermissionStatus) => void;
 }
@@ -41,6 +44,7 @@ export const useSystemStore = create<SystemStore>(set => ({
     deviceName: 'Phone Speaker',
     isExternal: false,
   },
+  diagnostics: null,
   isWifiConnected: true,
   isNetworkConnected: true,
   isBackgroundServiceRunning: false,
@@ -57,6 +61,7 @@ export const useSystemStore = create<SystemStore>(set => ({
   setCharging: charging => set({charging}),
   setOrientation: orientation => set({orientation}),
   setAudioOutput: audioOutput => set({audioOutput}),
+  setDiagnostics: diagnostics => set({diagnostics}),
   setNetwork: (isWifiConnected, isNetworkConnected, bgRunning) =>
     set(s => ({
       isWifiConnected,

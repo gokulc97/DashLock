@@ -6,6 +6,7 @@ import {
   NativeMusicSession,
   NativeOrientationState,
   NativePermissionStatus,
+  NativeStandByDiagnostics,
   NativeSystemStatus,
 } from './types';
 
@@ -17,6 +18,8 @@ export class MockDashLockNativeBridge implements DashLockNativeInterface {
   private orientationListeners = new Set<Listener<NativeOrientationState>>();
   private audioOutputListeners = new Set<Listener<NativeAudioOutput>>();
   private standByListeners = new Set<Listener<{reason: string}>>();
+  private standBySuspendedListeners = new Set<Listener<{reason: string}>>();
+  private standByStateListeners = new Set<Listener<NativeStandByDiagnostics>>();
 
   private currentSession: NativeMusicSession | null = null;
   private chargingState: NativeChargingState = {
@@ -63,6 +66,35 @@ export class MockDashLockNativeBridge implements DashLockNativeInterface {
 
   async getAudioOutput(): Promise<NativeAudioOutput> {
     return this.audioOutputState;
+  }
+
+  async getStandByDiagnostics(): Promise<NativeStandByDiagnostics> {
+    return {
+      managerState: 'MONITORING',
+      rejectionReason: 'Mock bridge active',
+      isCharging: this.chargingState.isCharging,
+      chargingType: this.chargingState.chargingType,
+      placement: {
+        classification: this.orientationState.orientation === 'landscape' ? 'STABLE_PLACED' : 'PORTRAIT',
+        orientation: this.orientationState.orientation,
+        isLandscape: this.orientationState.orientation === 'landscape',
+        isStablePlaced: this.orientationState.orientation === 'landscape',
+        isMoving: false,
+        confidence: this.orientationState.orientation === 'landscape' ? 0.95 : 0,
+        rotationDegrees: this.orientationState.rotationDegrees,
+        angularVelocityRms: 0.01,
+        linearAccelVariance: 0.01,
+        timestampMs: Date.now(),
+      },
+      screenLock: {
+        isScreenOn: true,
+        isKeyguardLocked: false,
+        isDeviceSecurelyLocked: false,
+        lockStateLabel: 'unlocked',
+      },
+      isBackgroundServiceRunning: true,
+      recentLogs: ['[mock] StandByMonitoring initialized'],
+    };
   }
 
   async getPendingStandByTrigger(): Promise<string | null> {
@@ -210,5 +242,15 @@ export class MockDashLockNativeBridge implements DashLockNativeInterface {
   onStandByTriggered(cb: Listener<{reason: string}>): () => void {
     this.standByListeners.add(cb);
     return () => this.standByListeners.delete(cb);
+  }
+
+  onStandBySuspended(cb: Listener<{reason: string}>): () => void {
+    this.standBySuspendedListeners.add(cb);
+    return () => this.standBySuspendedListeners.delete(cb);
+  }
+
+  onStandByStateChanged(cb: Listener<NativeStandByDiagnostics>): () => void {
+    this.standByStateListeners.add(cb);
+    return () => this.standByStateListeners.delete(cb);
   }
 }

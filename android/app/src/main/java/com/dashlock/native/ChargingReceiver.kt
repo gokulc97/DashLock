@@ -20,10 +20,10 @@ class ChargingReceiver(
         val state = readCurrentState(context)
         onChargingChanged?.invoke(state)
 
-        val coordinator = StandByCoordinator.getInstance(context)
+        val manager = StandByActivationManager.getInstance(context)
         if (intent?.action == Intent.ACTION_POWER_CONNECTED &&
-            coordinator.backgroundMonitoringEnabled &&
-            coordinator.enabled
+            manager.config.backgroundMonitoringEnabled &&
+            manager.config.enabled
         ) {
             try {
                 ContextCompat.startForegroundService(
@@ -34,7 +34,7 @@ class ChargingReceiver(
             }
         }
 
-        coordinator.onChargingStateUpdated(state)
+        manager.onChargingUpdated(state)
     }
 
     companion object {

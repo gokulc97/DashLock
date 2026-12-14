@@ -38,6 +38,10 @@ interface PersistedSettings {
   activationMode: StandByActivationMode;
   requireLockScreen: boolean;
   stabilityDurationMs: number;
+  exitOnPickup: boolean;
+  reactivationDelayMs: number;
+  movementSensitivity: 'low' | 'medium' | 'high';
+  orientationToleranceDeg: number;
   onMusicStopBehavior: OnMusicStopBehavior;
   keepScreenAwake: boolean;
   burnInProtection: boolean;
@@ -71,8 +75,12 @@ const initialPersisted: PersistedSettings = readJsonStorage<PersistedSettings>(S
   onboardingCompleted: false,
   standByEnabled: true,
   activationMode: 'charging_and_landscape',
-  requireLockScreen: false,
-  stabilityDurationMs: 1500,
+  requireLockScreen: true,
+  stabilityDurationMs: 2000,
+  exitOnPickup: true,
+  reactivationDelayMs: 2500,
+  movementSensitivity: 'medium',
+  orientationToleranceDeg: 30,
   onMusicStopBehavior: 'return_to_clock',
   keepScreenAwake: true,
   burnInProtection: true,
@@ -127,7 +135,11 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
         patch.activationMode !== undefined ||
         patch.requireLockScreen !== undefined ||
         patch.stabilityDurationMs !== undefined ||
-        patch.foregroundServiceEnabled !== undefined
+        patch.foregroundServiceEnabled !== undefined ||
+        patch.exitOnPickup !== undefined ||
+        patch.reactivationDelayMs !== undefined ||
+        patch.movementSensitivity !== undefined ||
+        patch.orientationToleranceDeg !== undefined
       ) {
         DashLockNative.setStandByConfig(
           next.standByEnabled,
@@ -135,6 +147,10 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
           next.requireLockScreen,
           next.stabilityDurationMs,
           next.foregroundServiceEnabled,
+          next.exitOnPickup,
+          next.reactivationDelayMs,
+          next.movementSensitivity,
+          next.orientationToleranceDeg,
         ).catch(() => {});
       }
       if (patch.foregroundServiceEnabled !== undefined) {
@@ -219,6 +235,10 @@ function extractPersisted(s: SettingsStore): PersistedSettings {
     activationMode: s.activationMode,
     requireLockScreen: s.requireLockScreen,
     stabilityDurationMs: s.stabilityDurationMs,
+    exitOnPickup: s.exitOnPickup,
+    reactivationDelayMs: s.reactivationDelayMs,
+    movementSensitivity: s.movementSensitivity,
+    orientationToleranceDeg: s.orientationToleranceDeg,
     onMusicStopBehavior: s.onMusicStopBehavior,
     keepScreenAwake: s.keepScreenAwake,
     burnInProtection: s.burnInProtection,

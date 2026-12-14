@@ -47,6 +47,11 @@ export const GeneralSettingsScreen: React.FC = () => {
           onChange={v => s.updateSettings({requireLockScreen: v})}
         />
         <ToggleRow
+          label="Exit / Suspend StandBy When Picked Up"
+          value={s.exitOnPickup}
+          onChange={v => s.updateSettings({exitOnPickup: v})}
+        />
+        <ToggleRow
           label="Keep Screen Awake in StandBy"
           value={s.keepScreenAwake}
           onChange={v => s.updateSettings({keepScreenAwake: v})}
@@ -75,6 +80,34 @@ export const GeneralSettingsScreen: React.FC = () => {
               style={[styles.stepBtn, {backgroundColor: theme.surfaceElevated}]}>
               <Text style={{color: theme.textPrimary, fontWeight: '800'}}>+</Text>
             </Pressable>
+          </View>
+        </View>
+        <View style={styles.row}>
+          <Text style={{color: theme.textPrimary, fontWeight: '700', flex: 1}}>
+            Movement Sensitivity: {s.movementSensitivity.toUpperCase()}
+          </Text>
+          <View style={styles.stepGroup}>
+            {(['low', 'medium', 'high'] as const).map(lvl => (
+              <Pressable
+                key={lvl}
+                onPress={() => s.updateSettings({movementSensitivity: lvl})}
+                style={[
+                  styles.stepBtn,
+                  {
+                    backgroundColor:
+                      s.movementSensitivity === lvl ? theme.accent : theme.surfaceElevated,
+                  },
+                ]}>
+                <Text
+                  style={{
+                    color: s.movementSensitivity === lvl ? '#FFFFFF' : theme.textPrimary,
+                    fontWeight: '800',
+                    fontSize: 12,
+                  }}>
+                  {lvl.toUpperCase()}
+                </Text>
+              </Pressable>
+            ))}
           </View>
         </View>
       </View>
