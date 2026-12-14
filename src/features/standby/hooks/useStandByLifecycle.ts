@@ -38,9 +38,9 @@ export function useStandByLifecycle(): void {
     ).catch(() => {});
 
     DashLockNative.getPendingStandByTrigger()
-      .then(reason => {
-        if (mounted && reason) {
-          useStandByStore.getState().activate(reason);
+      .then(trigger => {
+        if (mounted && trigger) {
+          useStandByStore.getState().activate(trigger.reason, trigger.source);
         }
       })
       .catch(() => {});
@@ -94,8 +94,8 @@ export function useStandByLifecycle(): void {
       useSystemStore.getState().setAudioOutput(output);
     });
 
-    const unsubTrigger = DashLockNative.onStandByTriggered(({reason}) => {
-      useStandByStore.getState().activate(reason);
+    const unsubTrigger = DashLockNative.onStandByTriggered(({reason, source}) => {
+      useStandByStore.getState().activate(reason, source);
     });
 
     const unsubSuspended = DashLockNative.onStandBySuspended(() => {

@@ -1,5 +1,6 @@
 import {useLyricsStore} from '@/app/store/useLyricsStore';
 import {useMusicStore} from '@/app/store/useMusicStore';
+import {useStandByStore} from '@/app/store/useStandByStore';
 import {useSystemStore} from '@/app/store/useSystemStore';
 import {lyricsCacheRepository} from '@/database/repositories/LyricsCacheRepository';
 import {shouldTriggerStandBy} from '@/features/standby/services/standByActivationService';
@@ -41,16 +42,23 @@ describe('musicSession, audioOutput, lyricsCache & standByActivation', () => {
     expect(paused?.isPlaying).toBe(false);
   });
 
-  it('tracks audio output route changes', async () => {
+  it('tracks audio output route and negotiated Bluetooth codec', async () => {
     mockBridge.emitAudioOutput({
       category: 'bluetooth_headphones',
       deviceName: 'Sony WH-1000XM5',
       isExternal: true,
+      connectionType: 'Bluetooth',
+      bluetoothCodec: 'LDAC',
+      codecStateLabel: 'Negotiated',
+      sampleRateHz: 96000,
+      bitsPerSample: 24,
+      channelMode: 'Stereo',
+      isLossyBluetooth: true,
     });
     const route = await mockBridge.getAudioOutput();
     useSystemStore.getState().setAudioOutput(route);
     expect(useSystemStore.getState().audioOutput.deviceName).toBe('Sony WH-1000XM5');
-    expect(useSystemStore.getState().audioOutput.category).toBe('bluetooth_headphones');
+    expect(useSystemStore.getState().audioOutput.bluetoothCodec).toBe('LDAC');
   });
 
   it('caches and retrieves lyrics prioritizing higher sync level and clears on track change', () => {
@@ -123,5 +131,17 @@ describe('musicSession, audioOutput, lyricsCache & standByActivation', () => {
         },
       }),
     ).toBe(false);
+  });
+
+  it('tracks activation source (Automatic vs Manual) for Exit StandBy visibility', () => {
+    useStandByStore.getState().activate('charging_changed', 'Automatic');
+    expect(useStandByStore.getState().isActive).toBe(true);
+    expect(useStandByStore.getState().activationSource).toBe('Automatic');
+
+    useStandByStore.getState().activate('manual_enter', 'Manual');
+    expect(useStandByStore.getState().activationSource).toBe('Manual');
+
+    useStandByStore.getState().deactivate();
+    expect(useStandByStore.getState().isActive).toBe(false);
   });
 });

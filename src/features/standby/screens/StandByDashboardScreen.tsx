@@ -19,6 +19,7 @@ export const StandByDashboardScreen: React.FC<Props> = ({navigation}) => {
   const theme = useTheme();
   const keepScreenAwake = useSettingsStore(s => s.keepScreenAwake);
   const burnInProtection = useSettingsStore(s => s.burnInProtection);
+  const activationSource = useStandByStore(s => s.activationSource);
   const deactivate = useStandByStore(s => s.deactivate);
 
   useEffect(() => {
@@ -47,9 +48,11 @@ export const StandByDashboardScreen: React.FC<Props> = ({navigation}) => {
       <BurnInShiftContainer enabled={burnInProtection} style={styles.inner}>
         <View style={styles.topBar}>
           <View style={styles.topLeft}>
-            <Pressable onPress={handleExit} style={styles.exitBtn}>
-              <Text style={[styles.exitText, {color: theme.textSecondary}]}>✕ Exit StandBy</Text>
-            </Pressable>
+            {activationSource === 'Manual' && (
+              <Pressable onPress={handleExit} style={styles.exitBtn}>
+                <Text style={[styles.exitText, {color: theme.textSecondary}]}>✕ Exit StandBy</Text>
+              </Pressable>
+            )}
             <AudioOutputBadge />
           </View>
           <View style={styles.topRight}>

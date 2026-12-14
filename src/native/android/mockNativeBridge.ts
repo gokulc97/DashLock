@@ -7,6 +7,7 @@ import {
   NativeOrientationState,
   NativePermissionStatus,
   NativeStandByDiagnostics,
+  NativeStandByTrigger,
   NativeSystemStatus,
 } from './types';
 
@@ -17,7 +18,7 @@ export class MockDashLockNativeBridge implements DashLockNativeInterface {
   private chargingListeners = new Set<Listener<NativeChargingState>>();
   private orientationListeners = new Set<Listener<NativeOrientationState>>();
   private audioOutputListeners = new Set<Listener<NativeAudioOutput>>();
-  private standByListeners = new Set<Listener<{reason: string}>>();
+  private standByListeners = new Set<Listener<NativeStandByTrigger>>();
   private standBySuspendedListeners = new Set<Listener<{reason: string}>>();
   private standByStateListeners = new Set<Listener<NativeStandByDiagnostics>>();
 
@@ -40,6 +41,15 @@ export class MockDashLockNativeBridge implements DashLockNativeInterface {
     category: 'phone_speaker',
     deviceName: 'Phone Speaker',
     isExternal: false,
+    connectionType: 'Built-in',
+    bluetoothCodec: null,
+    codecStateLabel: 'Native PCM',
+    sampleRateHz: 48000,
+    bitsPerSample: 24,
+    channelMode: 'Stereo',
+    maxSupportedSampleRateHz: 48000,
+    isLossyBluetooth: false,
+    transferBitrateNote: 'Direct internal DAC',
   };
   private permissionStatus: NativePermissionStatus = {
     notificationListener: false,
@@ -97,7 +107,7 @@ export class MockDashLockNativeBridge implements DashLockNativeInterface {
     };
   }
 
-  async getPendingStandByTrigger(): Promise<string | null> {
+  async getPendingStandByTrigger(): Promise<NativeStandByTrigger | null> {
     return null;
   }
 
@@ -211,8 +221,8 @@ export class MockDashLockNativeBridge implements DashLockNativeInterface {
     this.audioOutputListeners.forEach(fn => fn(output));
   }
 
-  emitStandByTrigger(reason: string): void {
-    this.standByListeners.forEach(fn => fn({reason}));
+  emitStandByTrigger(reason: string, source: 'Automatic' | 'Manual' = 'Automatic'): void {
+    this.standByListeners.forEach(fn => fn({reason, source}));
   }
 
   setMockPermissions(partial: Partial<NativePermissionStatus>): void {
@@ -239,7 +249,7 @@ export class MockDashLockNativeBridge implements DashLockNativeInterface {
     return () => this.audioOutputListeners.delete(cb);
   }
 
-  onStandByTriggered(cb: Listener<{reason: string}>): () => void {
+  onStandByTriggered(cb: Listener<NativeStandByTrigger>): () => void {
     this.standByListeners.add(cb);
     return () => this.standByListeners.delete(cb);
   }

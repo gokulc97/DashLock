@@ -26,17 +26,17 @@ export class CustomProvider implements ILyricsProvider {
   async search(query: LyricsSearchQuery, signal?: AbortSignal): Promise<LyricsProviderCandidate[]> {
     if (!this.endpointUrl) return [];
 
-    const params = new URLSearchParams({
-      title: query.title,
-      artist: query.artist,
-    });
-    if (query.album) params.set('album', query.album);
-    if (query.durationMs) params.set('durationMs', String(query.durationMs));
+    const params: string[] = [
+      `title=${encodeURIComponent(query.title)}`,
+      `artist=${encodeURIComponent(query.artist)}`,
+    ];
+    if (query.album) params.push(`album=${encodeURIComponent(query.album)}`);
+    if (query.durationMs) params.push(`durationMs=${encodeURIComponent(String(query.durationMs))}`);
 
     const headers: Record<string, string> = {Accept: 'application/json'};
     if (this.apiKey) headers.Authorization = `Bearer ${this.apiKey}`;
 
-    const res = await fetch(`${this.endpointUrl}/lyrics?${params.toString()}`, {
+    const res = await fetch(`${this.endpointUrl}/lyrics?${params.join('&')}`, {
       headers,
       signal,
     });

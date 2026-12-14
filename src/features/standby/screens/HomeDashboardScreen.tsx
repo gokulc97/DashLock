@@ -4,6 +4,7 @@ import {NativeStackScreenProps} from '@react-navigation/native-stack';
 import {RootStackParamList} from '@/app/navigation/types';
 import {useMusicStore} from '@/app/store/useMusicStore';
 import {useSettingsStore} from '@/app/store/useSettingsStore';
+import {useStandByStore} from '@/app/store/useStandByStore';
 import {useSystemStore} from '@/app/store/useSystemStore';
 import {useTheme} from '@/core/theme/ThemeContext';
 import {radii, spacing} from '@/core/theme/tokens';
@@ -86,7 +87,10 @@ export const HomeDashboardScreen: React.FC<Props> = ({navigation}) => {
       )}
 
       <Pressable
-        onPress={() => navigation.navigate('StandByDashboard')}
+        onPress={() => {
+          useStandByStore.getState().activate('manual_enter', 'Manual');
+          navigation.navigate('StandByDashboard');
+        }}
         style={[styles.launchBtn, {backgroundColor: theme.accent, borderRadius: radii.lg}]}>
         <Text style={styles.launchTitle}>Enter StandBy Mode</Text>
         <Text style={styles.launchSub}>

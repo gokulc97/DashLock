@@ -9,6 +9,7 @@ import {spacing} from '@/core/theme/tokens';
 import {formatDurationMs} from '@/core/utils/formatTime';
 import {ArtworkCard} from '../components/ArtworkCard';
 import {AudioOutputBadge} from '../components/AudioOutputBadge';
+import {AudioQualityPanel} from '../components/AudioQualityPanel';
 import {MusicInfoPanel} from '../components/MusicInfoPanel';
 import {PlaybackControls} from '../components/PlaybackControls';
 
@@ -67,6 +68,7 @@ export const FullScreenMusicPlayerScreen: React.FC<Props> = ({navigation}) => {
           </View>
 
           <PlaybackControls session={session} onAction={a => sendAction(a)} />
+          <AudioQualityPanel defaultExpanded />
           <MusicInfoPanel session={session} lyrics={lyrics} />
         </View>
       </View>

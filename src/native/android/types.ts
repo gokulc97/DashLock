@@ -86,6 +86,20 @@ export interface NativeAudioOutput {
   category: AudioOutputCategory;
   deviceName: string;
   isExternal: boolean;
+  connectionType?: string;
+  bluetoothCodec?: string | null;
+  codecStateLabel?: string;
+  sampleRateHz?: number | null;
+  bitsPerSample?: number | null;
+  channelMode?: string | null;
+  maxSupportedSampleRateHz?: number | null;
+  isLossyBluetooth?: boolean;
+  transferBitrateNote?: string;
+}
+
+export interface NativeStandByTrigger {
+  reason: string;
+  source: 'Automatic' | 'Manual';
 }
 
 export interface NativeSystemStatus {
@@ -132,7 +146,7 @@ export interface DashLockNativeInterface {
   getCurrentMusicSession(): Promise<NativeMusicSession | null>;
   getAudioOutput(): Promise<NativeAudioOutput>;
   getStandByDiagnostics(): Promise<NativeStandByDiagnostics>;
-  getPendingStandByTrigger(): Promise<string | null>;
+  getPendingStandByTrigger(): Promise<NativeStandByTrigger | null>;
   dispatchMediaAction(action: MediaTransportAction, seekPositionMs?: number): Promise<boolean>;
   getSystemStatus(): Promise<NativeSystemStatus>;
   getPermissionStatus(): Promise<NativePermissionStatus>;

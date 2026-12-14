@@ -64,8 +64,11 @@ class DashLockNativeModule(private val reactContext: ReactApplicationContext) :
                 chargingReceiver = receiver
             }
 
-            activationManager.onStandByTrigger = { reason ->
-                val map = Arguments.createMap().apply { putString("reason", reason) }
+            activationManager.onStandByTrigger = { reason, source ->
+                val map = Arguments.createMap().apply {
+                    putString("reason", reason)
+                    putString("source", source)
+                }
                 emitEvent("StandByTriggered", map)
             }
 
@@ -132,8 +135,18 @@ class DashLockNativeModule(private val reactContext: ReactApplicationContext) :
     @ReactMethod
     fun getPendingStandByTrigger(promise: Promise) {
         val reason = MainActivity.pendingTriggerReason
+        val source = MainActivity.pendingTriggerSource ?: "Automatic"
         MainActivity.pendingTriggerReason = null
-        promise.resolve(reason)
+        MainActivity.pendingTriggerSource = null
+        if (reason == null) {
+            promise.resolve(null)
+            return
+        }
+        val map = Arguments.createMap().apply {
+            putString("reason", reason)
+            putString("source", source)
+        }
+        promise.resolve(map)
     }
 
     @ReactMethod

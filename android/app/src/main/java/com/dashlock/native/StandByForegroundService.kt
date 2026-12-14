@@ -125,6 +125,7 @@ class StandByForegroundService : Service() {
         val launchIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
             putExtra("dashlock_standby_trigger", "notification_tap")
+            putExtra("dashlock_standby_source", "Manual")
         }
         val pendingIntent = PendingIntent.getActivity(
             this,

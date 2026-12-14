@@ -1,4 +1,4 @@
-import {stripFeaturingAndTags} from '@/core/utils/textNormalize';
+import {extractPrimaryArtist, stripFeaturingAndTags} from '@/core/utils/textNormalize';
 import {LyricsProviderCandidate, LyricsSearchQuery} from '../models/lyrics';
 import {ILyricsProvider} from './ILyricsProvider';
 
@@ -13,9 +13,16 @@ interface LrclibTrackResponse {
   syncedLyrics?: string;
 }
 
+function buildQuery(params: Record<string, string>): string {
+  return Object.entries(params)
+    .filter(([, v]) => v.trim().length > 0)
+    .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`)
+    .join('&');
+}
+
 /**
  * Real LRCLIB API provider (https://lrclib.net).
- * Returns line-synced LRC or plain lyrics without requiring an API key.
+ * Uses Hermes-safe URL encoding and multi-stage search (/get -> /search -> /search?q=).
  */
 export class LrclibProvider implements ILyricsProvider {
   readonly id = 'lrclib';
@@ -31,50 +38,63 @@ export class LrclibProvider implements ILyricsProvider {
 
   async search(query: LyricsSearchQuery, signal?: AbortSignal): Promise<LyricsProviderCandidate[]> {
     const headers = {
-      'User-Agent': 'DashLock-StandBy/1.0 (https://github.com/dashlock)',
+      'User-Agent': 'DashLock-StandBy/1.0 (https://github.com/gokulc97/DashLock)',
       Accept: 'application/json',
     };
 
+    const cleanTitle = stripFeaturingAndTags(query.title);
+    const primaryArtist = extractPrimaryArtist(query.artist);
+
     // 1. Try exact /api/get when duration is known
     if (query.durationMs && query.durationMs > 0) {
-      const exactParams = new URLSearchParams({
-        track_name: query.title,
-        artist_name: query.artist,
+      const qs = buildQuery({
+        track_name: cleanTitle || query.title,
+        artist_name: primaryArtist || query.artist,
         duration: String(Math.round(query.durationMs / 1000)),
+        ...(query.album ? {album_name: query.album} : {}),
       });
-      if (query.album) exactParams.set('album_name', query.album);
 
       try {
-        const res = await fetch(`${this.baseUrl}/get?${exactParams.toString()}`, {
-          headers,
-          signal,
-        });
+        const res = await fetch(`${this.baseUrl}/get?${qs}`, {headers, signal});
         if (res.ok) {
           const item = (await res.json()) as LrclibTrackResponse;
-          return [this.mapItem(item)];
+          if (item && item.trackName) {
+            return [this.mapItem(item)];
+          }
         }
       } catch {
         // Fall through to /search
       }
     }
 
-    // 2. Fallback to /api/search with normalized title
-    const cleanTitle = stripFeaturingAndTags(query.title);
-    const searchParams = new URLSearchParams({
-      track_name: cleanTitle,
-      artist_name: query.artist,
-    });
+    // 2. Structured /api/search with cleaned title + primary artist
+    try {
+      const qs = buildQuery({
+        track_name: cleanTitle || query.title,
+        artist_name: primaryArtist || query.artist,
+      });
+      const res = await fetch(`${this.baseUrl}/search?${qs}`, {headers, signal});
+      if (res.ok) {
+        const items = (await res.json()) as LrclibTrackResponse[];
+        if (Array.isArray(items) && items.length > 0) {
+          return items.slice(0, 10).map(item => this.mapItem(item));
+        }
+      }
+    } catch {
+      // Fall through to free-text search
+    }
 
-    const res = await fetch(`${this.baseUrl}/search?${searchParams.toString()}`, {
-      headers,
-      signal,
-    });
-    if (!res.ok) return [];
-
-    const items = (await res.json()) as LrclibTrackResponse[];
-    if (!Array.isArray(items)) return [];
-
-    return items.slice(0, 8).map(item => this.mapItem(item));
+    // 3. Free-text /api/search?q= fallback for Apple Music / featuring variations
+    try {
+      const qs = buildQuery({q: `${primaryArtist} ${cleanTitle}`});
+      const res = await fetch(`${this.baseUrl}/search?${qs}`, {headers, signal});
+      if (!res.ok) return [];
+      const items = (await res.json()) as LrclibTrackResponse[];
+      if (!Array.isArray(items)) return [];
+      return items.slice(0, 10).map(item => this.mapItem(item));
+    } catch {
+      return [];
+    }
   }
 
   private mapItem(item: LrclibTrackResponse): LyricsProviderCandidate {

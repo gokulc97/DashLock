@@ -49,6 +49,7 @@ export const AudioOutputBadge: React.FC = () => {
           {color: audioOutput.isExternal ? theme.accent : theme.textSecondary},
         ]}>
         {audioOutput.deviceName}
+        {audioOutput.bluetoothCodec ? ` · ${audioOutput.bluetoothCodec}` : ''}
       </Text>
     </View>
   );

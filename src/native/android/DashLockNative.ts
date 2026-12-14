@@ -9,6 +9,7 @@ import {
   NativeOrientationState,
   NativePermissionStatus,
   NativeStandByDiagnostics,
+  NativeStandByTrigger,
   NativeSystemStatus,
 } from './types';
 
@@ -30,7 +31,7 @@ export const DashLockNative: DashLockNativeInterface & {
   onChargingStateChanged(cb: (state: NativeChargingState) => void): () => void;
   onOrientationChanged(cb: (state: NativeOrientationState) => void): () => void;
   onAudioOutputChanged(cb: (output: NativeAudioOutput) => void): () => void;
-  onStandByTriggered(cb: (payload: {reason: string}) => void): () => void;
+  onStandByTriggered(cb: (payload: NativeStandByTrigger) => void): () => void;
   onStandBySuspended(cb: (payload: {reason: string}) => void): () => void;
   onStandByStateChanged(cb: (diag: NativeStandByDiagnostics) => void): () => void;
 } = {

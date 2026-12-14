@@ -10,6 +10,7 @@ import {EmbeddedLyricsProvider} from '../providers/EmbeddedLyricsProvider';
 import {GeniusProvider} from '../providers/GeniusProvider';
 import {ILyricsProvider} from '../providers/ILyricsProvider';
 import {LrclibProvider} from '../providers/LrclibProvider';
+import {LyricsOvhProvider} from '../providers/LyricsOvhProvider';
 import {parseLrc, parsePlainLyrics} from './lrcParser';
 import {scoreLyricsCandidate} from './lyricsMatcher';
 
@@ -32,6 +33,7 @@ export interface DiscoveryResult {
 export class LyricsDiscoveryEngine {
   readonly embeddedProvider = new EmbeddedLyricsProvider();
   readonly lrclibProvider = new LrclibProvider();
+  readonly lyricsOvhProvider = new LyricsOvhProvider();
   readonly geniusProvider = new GeniusProvider();
   readonly customProvider = new CustomProvider();
 
@@ -40,6 +42,7 @@ export class LyricsDiscoveryEngine {
       this.embeddedProvider,
       this.customProvider,
       this.lrclibProvider,
+      this.lyricsOvhProvider,
       this.geniusProvider,
     ]
       .filter(p => p.isConfigured())

@@ -19,13 +19,9 @@ data class ChargingStatePayload(
     }
 }
 
-/**
- * Physical orientation state derived from Accelerometer / Rotation Vector sensors,
- * independent of Android's Auto-Rotate setting.
- */
 data class OrientationStatePayload(
     val orientation: String, // "landscape" | "portrait"
-    val physicalState: String, // "portrait" | "landscape_left" | "landscape_right" | "face_up" | "face_down" | "unknown"
+    val physicalState: String,
     val rotationDegrees: Int,
     val isFlat: Boolean,
     val isStable: Boolean
@@ -40,13 +36,31 @@ data class OrientationStatePayload(
 }
 
 data class AudioOutputPayload(
-    val category: String, // "phone_speaker" | "wired_headphones" | "bluetooth_headphones" | "bluetooth_speaker" | "usb_dac" | "external" | "unavailable"
+    val category: String,
     val deviceName: String,
-    val isExternal: Boolean
+    val isExternal: Boolean,
+    val connectionType: String, // "Bluetooth" | "USB DAC" | "Wired" | "Built-in" | "External" | "Unavailable"
+    val bluetoothCodec: String?, // e.g., "LDAC", "AAC", "SBC", "aptX", "aptX HD", null
+    val codecStateLabel: String, // "Negotiated" | "Unavailable" | "Native PCM"
+    val sampleRateHz: Int?, // e.g., 48000, 96000
+    val bitsPerSample: Int?, // e.g., 16, 24, 32
+    val channelMode: String?, // "Stereo" | "Mono"
+    val maxSupportedSampleRateHz: Int?,
+    val isLossyBluetooth: Boolean,
+    val transferBitrateNote: String // Truthful note: Android does not expose live byte throughput
 ) {
     fun toWritableMap(): WritableMap = Arguments.createMap().apply {
         putString("category", category)
         putString("deviceName", deviceName)
         putBoolean("isExternal", isExternal)
+        putString("connectionType", connectionType)
+        putString("bluetoothCodec", bluetoothCodec)
+        putString("codecStateLabel", codecStateLabel)
+        if (sampleRateHz != null) putInt("sampleRateHz", sampleRateHz) else putNull("sampleRateHz")
+        if (bitsPerSample != null) putInt("bitsPerSample", bitsPerSample) else putNull("bitsPerSample")
+        putString("channelMode", channelMode)
+        if (maxSupportedSampleRateHz != null) putInt("maxSupportedSampleRateHz", maxSupportedSampleRateHz) else putNull("maxSupportedSampleRateHz")
+        putBoolean("isLossyBluetooth", isLossyBluetooth)
+        putString("transferBitrateNote", transferBitrateNote)
     }
 }

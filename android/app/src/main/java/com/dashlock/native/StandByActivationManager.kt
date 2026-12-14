@@ -51,10 +51,12 @@ class StandByActivationManager private constructor(private val context: Context)
 
     @Volatile var isAppInForeground: Boolean = false
     @Volatile var isStandByVisible: Boolean = false
+    @Volatile var lastActivationSource: String = "Automatic"
     private var dismissedForCurrentDock: Boolean = false
     private var lastSuspendedElapsedMs: Long = 0L
     private var lastLaunchElapsedMs: Long = 0L
 
+    private val lockReader = ScreenLockMonitor(context) { }
     private var lastCharging: ChargingStatePayload = ChargingReceiver.readCurrentState(context)
     private var lastPlacement: PlacementStatePayload = PlacementStatePayload(
         classification = "UNKNOWN",
@@ -68,14 +70,9 @@ class StandByActivationManager private constructor(private val context: Context)
         linearAccelVariance = 0f,
         timestampMs = 0L
     )
-    private var lastScreenLock: ScreenLockPayload = ScreenLockPayload(
-        isScreenOn = true,
-        isKeyguardLocked = false,
-        isDeviceSecurelyLocked = false,
-        lockStateLabel = "unlocked"
-    )
+    private var lastScreenLock: ScreenLockPayload = lockReader.readCurrentLockState()
 
-    var onStandByTrigger: ((String) -> Unit)? = null
+    var onStandByTrigger: ((String, String) -> Unit)? = null
     var onStandBySuspended: ((String) -> Unit)? = null
     var onStateChanged: ((StandByDiagnosticsPayload) -> Unit)? = null
     var onSamplingModeRequested: ((PhysicalPlacementDetector.SamplingMode) -> Unit)? = null
@@ -140,18 +137,22 @@ class StandByActivationManager private constructor(private val context: Context)
     }
 
     private fun updateAdaptiveSampling() {
+        // Keep placement detector active whenever StandBy is enabled (and not manual-only)
+        // so "Place in landscape -> Lock -> Connect charger" works regardless of event order.
         val mode = when {
-            !config.enabled -> PhysicalPlacementDetector.SamplingMode.IDLE
-            config.activationMode == "charging_and_landscape" && !lastCharging.isCharging ->
-                PhysicalPlacementDetector.SamplingMode.IDLE
-            currentState == State.STABILITY_CHECK || currentState == State.LANDSCAPE_DETECTED ->
+            !config.enabled || config.activationMode == "manual" -> PhysicalPlacementDetector.SamplingMode.IDLE
+            currentState == State.STABILITY_CHECK || currentState == State.LANDSCAPE_DETECTED || currentState == State.CHARGING_DETECTED ->
                 PhysicalPlacementDetector.SamplingMode.VERIFYING
             else -> PhysicalPlacementDetector.SamplingMode.MONITORING
         }
         onSamplingModeRequested?.invoke(mode)
     }
 
+    @Synchronized
     private fun evaluateStateMachine(triggerReason: String) {
+        // Reconcile fresh charging & lock states so event order never causes stale state
+        lastCharging = ChargingReceiver.readCurrentState(context)
+        lastScreenLock = lockReader.readCurrentLockState()
         updateAdaptiveSampling()
 
         if (!config.enabled) {
@@ -238,42 +239,45 @@ class StandByActivationManager private constructor(private val context: Context)
     }
 
     private fun activateStandBy(reason: String) {
+        lastActivationSource = "Automatic"
         if (isAppInForeground) {
             isStandByVisible = true
             transitionTo(State.STANDBY_ACTIVE, "Activated in foreground ($reason)")
-            onStandByTrigger?.invoke(reason)
+            onStandByTrigger?.invoke(reason, "Automatic")
             return
         }
 
         if (Settings.canDrawOverlays(context)) {
-            launchStandByActivity(reason)
+            launchStandByActivity(reason, "Automatic")
         } else {
-            postStandByReadyNotification(reason, useFullScreen = lastScreenLock.isKeyguardLocked || !lastScreenLock.isScreenOn)
+            postStandByReadyNotification(reason, "Automatic", useFullScreen = lastScreenLock.isKeyguardLocked || !lastScreenLock.isScreenOn)
         }
     }
 
-    fun launchStandByActivity(reason: String) {
+    fun launchStandByActivity(reason: String, source: String = "Automatic") {
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
             putExtra("dashlock_standby_trigger", reason)
+            putExtra("dashlock_standby_source", source)
         }
         try {
             context.startActivity(intent)
             isStandByVisible = true
-            transitionTo(State.STANDBY_ACTIVE, "Launched StandByActivity ($reason)")
+            transitionTo(State.STANDBY_ACTIVE, "Launched StandByActivity ($reason, $source)")
         } catch (e: Exception) {
             repo.appendLog("BAL blocked direct launch: ${e.message}")
-            postStandByReadyNotification(reason, useFullScreen = true)
+            postStandByReadyNotification(reason, source, useFullScreen = true)
         }
     }
 
-    private fun postStandByReadyNotification(reason: String, useFullScreen: Boolean) {
+    private fun postStandByReadyNotification(reason: String, source: String, useFullScreen: Boolean) {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
         ensureChannel(nm)
 
         val openIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
             putExtra("dashlock_standby_trigger", reason)
+            putExtra("dashlock_standby_source", source)
         }
         val pendingIntent = PendingIntent.getActivity(
             context,

@@ -203,8 +203,9 @@ class MediaSessionTracker private constructor(private val context: Context) {
         val album = metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM) ?: ""
         val durationMs = metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
 
-        val artworkUri = resolveArtworkUri(metadata)
-        val artworkColors = resolveArtworkColors(metadata, artworkUri)
+        val artworkResult = resolveArtworkAndColors(metadata, "$artist::$title")
+        val artworkUri = artworkResult.first
+        val artworkColors = artworkResult.second
 
         val playbackStateInt = state?.state ?: PlaybackState.STATE_NONE
         val isPlaying = playbackStateInt == PlaybackState.STATE_PLAYING ||
@@ -265,27 +266,53 @@ class MediaSessionTracker private constructor(private val context: Context) {
         }
     }
 
-    private fun resolveArtworkUri(metadata: MediaMetadata?): String? {
-        if (metadata == null) return null
+    private fun resolveArtworkAndColors(
+        metadata: MediaMetadata?,
+        trackKey: String
+    ): Pair<String?, Triple<String, String, String>?> {
+        if (metadata == null) return Pair(null, null)
+
         val uriStr = metadata.getString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI)
             ?: metadata.getString(MediaMetadata.METADATA_KEY_ART_URI)
             ?: metadata.getString(MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI)
-        if (!uriStr.isNullOrBlank()) {
-            return uriStr
-        }
 
-        val bitmap: Bitmap = metadata.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+        // Direct bitmap from metadata
+        val directBitmap: Bitmap? = metadata.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
             ?: metadata.getBitmap(MediaMetadata.METADATA_KEY_ART)
             ?: metadata.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
-            ?: return null
 
-        return cacheBitmapToFile(bitmap)
+        if (directBitmap != null) {
+            val cachedUri = cacheBitmapToFile(directBitmap, trackKey)
+            val colors = extractDominantColors(directBitmap)
+            lastArtworkColors = colors
+            return Pair(cachedUri, colors)
+        }
+
+        if (!uriStr.isNullOrBlank()) {
+            // For content:// URIs (Apple Music, Spotify), copy into app cache as file:// so RN <Image> can render it
+            if (uriStr.startsWith("content://")) {
+                val bitmap = loadBitmapFromUri(uriStr)
+                if (bitmap != null) {
+                    val cachedUri = cacheBitmapToFile(bitmap, trackKey)
+                    val colors = extractDominantColors(bitmap)
+                    lastArtworkColors = colors
+                    return Pair(cachedUri, colors)
+                }
+            } else if (uriStr.startsWith("http://") || uriStr.startsWith("https://") || uriStr.startsWith("file://")) {
+                val bitmap = loadBitmapFromUri(uriStr)
+                val colors = if (bitmap != null) extractDominantColors(bitmap) else lastArtworkColors
+                if (colors != null) lastArtworkColors = colors
+                return Pair(uriStr, colors)
+            }
+        }
+
+        return Pair(null, null)
     }
 
-    private fun cacheBitmapToFile(bitmap: Bitmap): String? {
+    private fun cacheBitmapToFile(bitmap: Bitmap, trackKey: String): String? {
         return try {
-            val key = "${bitmap.width}x${bitmap.height}_${bitmap.getPixel(bitmap.width / 2, bitmap.height / 2)}"
-            val hash = MessageDigest.getInstance("MD5").digest(key.toByteArray())
+            val hashInput = "${trackKey}_${bitmap.width}x${bitmap.height}"
+            val hash = MessageDigest.getInstance("MD5").digest(hashInput.toByteArray())
                 .joinToString("") { "%02x".format(it) }
             if (hash == lastArtworkHash && lastArtworkUri != null) {
                 return lastArtworkUri
@@ -294,32 +321,16 @@ class MediaSessionTracker private constructor(private val context: Context) {
             val file = File(dir, "art_$hash.jpg")
             if (!file.exists()) {
                 FileOutputStream(file).use { out ->
-                    bitmap.compress(Bitmap.CompressFormat.JPEG, 88, out)
+                    bitmap.compress(Bitmap.CompressFormat.JPEG, 90, out)
                 }
             }
             val uri = "file://${file.absolutePath}"
             lastArtworkHash = hash
             lastArtworkUri = uri
-            lastArtworkColors = extractDominantColors(bitmap)
             uri
         } catch (_: Exception) {
             null
         }
-    }
-
-    private fun resolveArtworkColors(
-        metadata: MediaMetadata?,
-        artworkUri: String?
-    ): Triple<String, String, String>? {
-        val bitmap: Bitmap? = metadata?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
-            ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_ART)
-            ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
-            ?: loadBitmapFromUri(artworkUri)
-
-        if (bitmap == null) return lastArtworkColors
-        val colors = extractDominantColors(bitmap)
-        lastArtworkColors = colors
-        return colors
     }
 
     private fun loadBitmapFromUri(uriStr: String?): Bitmap? {

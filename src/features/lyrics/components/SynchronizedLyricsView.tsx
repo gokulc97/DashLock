@@ -43,8 +43,8 @@ export const SynchronizedLyricsView: React.FC<SynchronizedLyricsViewProps> = ({
   if (isLoading) {
     return (
       <View style={styles.centerBox}>
-        <Text style={[styles.statusText, {color: theme.textSecondary}]}>
-          Searching synchronized lyrics…
+        <Text style={[styles.statusText, {color: theme.accent}]}>
+          Searching lyrics providers…
         </Text>
       </View>
     );
@@ -54,7 +54,7 @@ export const SynchronizedLyricsView: React.FC<SynchronizedLyricsViewProps> = ({
     return (
       <View style={styles.centerBox}>
         <Text style={[styles.statusText, {color: theme.textSecondary}]}>
-          {error || 'Play a song to view synchronized lyrics'}
+          {error || 'Detecting song… Play music to view synchronized lyrics'}
         </Text>
       </View>
     );

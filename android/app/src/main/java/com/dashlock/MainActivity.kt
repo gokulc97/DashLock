@@ -37,9 +37,12 @@ class MainActivity : ReactActivity() {
 
     private fun handleStandByIntent(intent: Intent?) {
         val reason = intent?.getStringExtra("dashlock_standby_trigger") ?: return
+        val source = intent.getStringExtra("dashlock_standby_source") ?: "Automatic"
         val manager = StandByActivationManager.getInstance(applicationContext)
-        manager.onStandByTrigger?.invoke(reason)
+        manager.lastActivationSource = source
+        manager.onStandByTrigger?.invoke(reason, source)
         pendingTriggerReason = reason
+        pendingTriggerSource = source
     }
 
     private fun enableEdgeToEdgeImmersive() {
@@ -64,5 +67,7 @@ class MainActivity : ReactActivity() {
     companion object {
         @Volatile
         var pendingTriggerReason: String? = null
+        @Volatile
+        var pendingTriggerSource: String? = null
     }
 }

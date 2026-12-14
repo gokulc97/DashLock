@@ -1,18 +1,29 @@
 package com.dashlock.native
 
+import android.Manifest
+import android.bluetooth.BluetoothA2dp
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothCodecConfig
+import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothProfile
 import android.content.Context
+import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
+import android.media.AudioFormat
 import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import androidx.core.content.ContextCompat
 import com.dashlock.native.models.AudioOutputPayload
 
 /**
- * Detects the active Android audio output route using AudioManager and AudioDeviceCallback.
- * Distinguishes active music routing from merely paired devices.
+ * Detects the active Android audio output route using AudioManager + AudioDeviceCallback + AudioDeviceInfo,
+ * and queries BluetoothA2dp BluetoothCodecStatus (API 26+) when BLUETOOTH_CONNECT is granted.
+ *
+ * Never invents sample rates, bit depths, or live transfer throughput.
  */
 class AudioOutputMonitor private constructor(private val context: Context) {
 
@@ -20,6 +31,10 @@ class AudioOutputMonitor private constructor(private val context: Context) {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var isRegistered = false
     private var lastPayload: AudioOutputPayload? = null
+
+    @Volatile
+    private var bluetoothA2dp: BluetoothA2dp? = null
+    private var a2dpListenerRegistered = false
 
     var onAudioOutputChanged: ((AudioOutputPayload) -> Unit)? = null
 
@@ -33,11 +48,28 @@ class AudioOutputMonitor private constructor(private val context: Context) {
         }
     }
 
+    private val a2dpServiceListener = object : BluetoothProfile.ServiceListener {
+        override fun onServiceConnected(profile: Int, proxy: BluetoothProfile?) {
+            if (profile == BluetoothProfile.A2DP && proxy is BluetoothA2dp) {
+                bluetoothA2dp = proxy
+                emitCurrentRoute()
+            }
+        }
+
+        override fun onServiceDisconnected(profile: Int) {
+            if (profile == BluetoothProfile.A2DP) {
+                bluetoothA2dp = null
+                emitCurrentRoute()
+            }
+        }
+    }
+
     fun start() {
         if (!isRegistered) {
             audioManager?.registerAudioDeviceCallback(deviceCallback, mainHandler)
             isRegistered = true
         }
+        initBluetoothA2dpProxy()
         emitCurrentRoute()
     }
 
@@ -51,8 +83,21 @@ class AudioOutputMonitor private constructor(private val context: Context) {
         }
     }
 
+    private fun initBluetoothA2dpProxy() {
+        if (a2dpListenerRegistered) return
+        try {
+            val bm = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+            val adapter: BluetoothAdapter? = bm?.adapter
+            if (adapter != null && adapter.isEnabled) {
+                adapter.getProfileProxy(context, a2dpServiceListener, BluetoothProfile.A2DP)
+                a2dpListenerRegistered = true
+            }
+        } catch (_: Exception) {
+        }
+    }
+
     fun getCurrentRoute(): AudioOutputPayload {
-        val am = audioManager ?: return AudioOutputPayload("unavailable", "Audio output unavailable", false)
+        val am = audioManager ?: return unavailablePayload()
 
         val candidateDevices: List<AudioDeviceInfo> = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val mediaAttrs = AudioAttributes.Builder()
@@ -78,21 +123,24 @@ class AudioOutputMonitor private constructor(private val context: Context) {
     }
 
     private fun resolveBestDevice(devices: List<AudioDeviceInfo>): AudioOutputPayload {
-        if (devices.isEmpty()) {
-            return AudioOutputPayload("unavailable", "Audio output unavailable", false)
-        }
+        if (devices.isEmpty()) return unavailablePayload()
 
-        // Priority: USB DAC > Bluetooth A2DP/BLE > Wired > HDMI/Line > Built-in Speaker
+        // 1. USB DAC / USB Headset
         val usb = devices.firstOrNull {
             it.type == AudioDeviceInfo.TYPE_USB_DEVICE ||
                 it.type == AudioDeviceInfo.TYPE_USB_HEADSET ||
                 it.type == AudioDeviceInfo.TYPE_USB_ACCESSORY
         }
         if (usb != null) {
-            val name = extractProductName(usb, "USB Audio DAC")
-            return AudioOutputPayload("usb_dac", name, true)
+            return buildWiredOrUsbPayload(
+                device = usb,
+                category = "usb_dac",
+                connectionType = "USB DAC",
+                fallbackName = "USB Audio DAC"
+            )
         }
 
+        // 2. Bluetooth A2DP / BLE Audio
         val bt = devices.firstOrNull {
             it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
                 (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
@@ -101,25 +149,26 @@ class AudioOutputMonitor private constructor(private val context: Context) {
                         it.type == AudioDeviceInfo.TYPE_BLE_BROADCAST))
         }
         if (bt != null) {
-            val name = extractProductName(bt, "Bluetooth Audio")
             val isSpeaker = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
                 bt.type == AudioDeviceInfo.TYPE_BLE_SPEAKER
-            return AudioOutputPayload(
-                category = if (isSpeaker) "bluetooth_speaker" else "bluetooth_headphones",
-                deviceName = name,
-                isExternal = true
-            )
+            return buildBluetoothPayload(bt, if (isSpeaker) "bluetooth_speaker" else "bluetooth_headphones")
         }
 
+        // 3. Wired Headphones / Headset
         val wired = devices.firstOrNull {
             it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
                 it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET
         }
         if (wired != null) {
-            val name = extractProductName(wired, "Wired Headphones")
-            return AudioOutputPayload("wired_headphones", name, true)
+            return buildWiredOrUsbPayload(
+                device = wired,
+                category = "wired_headphones",
+                connectionType = "Wired",
+                fallbackName = "Wired Headphones"
+            )
         }
 
+        // 4. HDMI / Line Out
         val external = devices.firstOrNull {
             it.type == AudioDeviceInfo.TYPE_HDMI ||
                 it.type == AudioDeviceInfo.TYPE_LINE_ANALOG ||
@@ -127,24 +176,179 @@ class AudioOutputMonitor private constructor(private val context: Context) {
                 it.type == AudioDeviceInfo.TYPE_AUX_LINE
         }
         if (external != null) {
-            val name = extractProductName(external, "External Audio")
-            return AudioOutputPayload("external", name, true)
+            return buildWiredOrUsbPayload(
+                device = external,
+                category = "external",
+                connectionType = "External",
+                fallbackName = "External Audio"
+            )
         }
 
+        // 5. Built-in Phone Speaker
         val speaker = devices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
         if (speaker != null) {
-            return AudioOutputPayload("phone_speaker", "Phone Speaker", false)
+            val maxSr = speaker.sampleRates.maxOrNull()
+            return AudioOutputPayload(
+                category = "phone_speaker",
+                deviceName = "Phone Speaker",
+                isExternal = false,
+                connectionType = "Built-in",
+                bluetoothCodec = null,
+                codecStateLabel = "Native PCM",
+                sampleRateHz = maxSr,
+                bitsPerSample = maxBitsFromEncodings(speaker.encodings),
+                channelMode = if (speaker.channelCounts.any { it >= 2 }) "Stereo" else "Mono",
+                maxSupportedSampleRateHz = maxSr,
+                isLossyBluetooth = false,
+                transferBitrateNote = "Direct internal DAC"
+            )
         }
 
-        return AudioOutputPayload("unavailable", "Audio output unavailable", false)
+        return unavailablePayload()
+    }
+
+    private fun buildWiredOrUsbPayload(
+        device: AudioDeviceInfo,
+        category: String,
+        connectionType: String,
+        fallbackName: String
+    ): AudioOutputPayload {
+        val maxSr = device.sampleRates.maxOrNull()
+        val bits = maxBitsFromEncodings(device.encodings)
+        val channels = if (device.channelCounts.any { it >= 2 }) "Stereo" else "Mono"
+        return AudioOutputPayload(
+            category = category,
+            deviceName = extractProductName(device, fallbackName),
+            isExternal = true,
+            connectionType = connectionType,
+            bluetoothCodec = null,
+            codecStateLabel = "Native PCM",
+            sampleRateHz = maxSr,
+            bitsPerSample = bits,
+            channelMode = channels,
+            maxSupportedSampleRateHz = maxSr,
+            isLossyBluetooth = false,
+            transferBitrateNote = "Live transfer rate unavailable via Android AudioManager"
+        )
+    }
+
+    private fun buildBluetoothPayload(device: AudioDeviceInfo, category: String): AudioOutputPayload {
+        val name = extractProductName(device, "Bluetooth Audio")
+        val maxSr = device.sampleRates.maxOrNull()
+
+        var codecName: String? = null
+        var codecSr: Int? = null
+        var codecBits: Int? = null
+        var codecChannels: String? = null
+        var codecLabel = "Unavailable"
+
+        val hasBtPerm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) ==
+                PackageManager.PERMISSION_GRANTED
+        } else {
+            true
+        }
+
+        if (hasBtPerm && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            try {
+                val a2dp = bluetoothA2dp
+                val connected = a2dp?.connectedDevices ?: emptyList()
+                val target = connected.firstOrNull { it.name == name } ?: connected.firstOrNull()
+                if (a2dp != null && target != null) {
+                    @Suppress("DEPRECATION")
+                    val status = a2dp.getCodecStatus(target)
+                    val cfg: BluetoothCodecConfig? = status?.codecConfig
+                    if (cfg != null) {
+                        codecName = mapCodecType(cfg.codecType)
+                        codecSr = mapSampleRate(cfg.sampleRate)
+                        codecBits = mapBitsPerSample(cfg.bitsPerSample)
+                        codecChannels = if (cfg.channelMode == BluetoothCodecConfig.CHANNEL_MODE_MONO) "Mono" else "Stereo"
+                        codecLabel = "Negotiated"
+                    }
+                }
+            } catch (_: SecurityException) {
+                codecLabel = "Permission required"
+            } catch (_: Exception) {
+            }
+        } else if (!hasBtPerm) {
+            codecLabel = "Permission required"
+        }
+
+        return AudioOutputPayload(
+            category = category,
+            deviceName = name,
+            isExternal = true,
+            connectionType = "Bluetooth",
+            bluetoothCodec = codecName,
+            codecStateLabel = codecLabel,
+            sampleRateHz = codecSr ?: maxSr,
+            bitsPerSample = codecBits,
+            channelMode = codecChannels ?: "Stereo",
+            maxSupportedSampleRateHz = maxSr,
+            isLossyBluetooth = true,
+            transferBitrateNote = "Live Bluetooth transfer KB/s not exposed by Android"
+        )
+    }
+
+    private fun mapCodecType(type: Int): String {
+        return when (type) {
+            BluetoothCodecConfig.SOURCE_CODEC_TYPE_SBC -> "SBC"
+            BluetoothCodecConfig.SOURCE_CODEC_TYPE_AAC -> "AAC"
+            BluetoothCodecConfig.SOURCE_CODEC_TYPE_APTX -> "aptX"
+            BluetoothCodecConfig.SOURCE_CODEC_TYPE_APTX_HD -> "aptX HD"
+            BluetoothCodecConfig.SOURCE_CODEC_TYPE_LDAC -> "LDAC"
+            else -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && type == 5) "LC3" else "Bluetooth Codec"
+        }
+    }
+
+    private fun mapSampleRate(sr: Int): Int? = when (sr) {
+        BluetoothCodecConfig.SAMPLE_RATE_44100 -> 44100
+        BluetoothCodecConfig.SAMPLE_RATE_48000 -> 48000
+        BluetoothCodecConfig.SAMPLE_RATE_88200 -> 88200
+        BluetoothCodecConfig.SAMPLE_RATE_96000 -> 96000
+        BluetoothCodecConfig.SAMPLE_RATE_176400 -> 176400
+        BluetoothCodecConfig.SAMPLE_RATE_192000 -> 192000
+        else -> null
+    }
+
+    private fun mapBitsPerSample(bits: Int): Int? = when (bits) {
+        BluetoothCodecConfig.BITS_PER_SAMPLE_16 -> 16
+        BluetoothCodecConfig.BITS_PER_SAMPLE_24 -> 24
+        BluetoothCodecConfig.BITS_PER_SAMPLE_32 -> 32
+        else -> null
+    }
+
+    private fun maxBitsFromEncodings(encodings: IntArray): Int? {
+        return when {
+            encodings.contains(AudioFormat.ENCODING_PCM_FLOAT) -> 32
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                encodings.contains(AudioFormat.ENCODING_PCM_24BIT_PACKED) -> 24
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                encodings.contains(AudioFormat.ENCODING_PCM_32BIT) -> 32
+            encodings.contains(AudioFormat.ENCODING_PCM_16BIT) -> 16
+            else -> null
+        }
     }
 
     private fun extractProductName(info: AudioDeviceInfo, fallback: String): String {
         val raw = info.productName?.toString()?.trim()
-        if (raw.isNullOrBlank()) return fallback
-        // Ignore generic Android model strings when they just repeat the phone name for built-in
-        return raw
+        return if (raw.isNullOrBlank()) fallback else raw
     }
+
+    private fun unavailablePayload() = AudioOutputPayload(
+        category = "unavailable",
+        deviceName = "Audio output unavailable",
+        isExternal = false,
+        connectionType = "Unavailable",
+        bluetoothCodec = null,
+        codecStateLabel = "Unavailable",
+        sampleRateHz = null,
+        bitsPerSample = null,
+        channelMode = null,
+        maxSupportedSampleRateHz = null,
+        isLossyBluetooth = false,
+        transferBitrateNote = "Unavailable"
+    )
 
     companion object {
         @Volatile
