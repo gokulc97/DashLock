@@ -1,15 +1,23 @@
-import {NativeChargingState, NativeOrientationState, NativePermissionStatus} from '@/native/android/types';
+import {
+  NativeAudioOutput,
+  NativeChargingState,
+  NativeOrientationState,
+  NativePermissionStatus,
+} from '@/native/android/types';
 import {create} from 'zustand';
 
 interface SystemStore {
   charging: NativeChargingState;
   orientation: NativeOrientationState;
+  audioOutput: NativeAudioOutput;
   isWifiConnected: boolean;
   isNetworkConnected: boolean;
+  isBackgroundServiceRunning: boolean;
   permissions: NativePermissionStatus;
   setCharging: (c: NativeChargingState) => void;
   setOrientation: (o: NativeOrientationState) => void;
-  setNetwork: (wifi: boolean, connected: boolean) => void;
+  setAudioOutput: (a: NativeAudioOutput) => void;
+  setNetwork: (wifi: boolean, connected: boolean, bgRunning?: boolean) => void;
   setPermissions: (p: NativePermissionStatus) => void;
 }
 
@@ -23,21 +31,37 @@ export const useSystemStore = create<SystemStore>(set => ({
   },
   orientation: {
     orientation: 'portrait',
+    physicalState: 'portrait',
     rotationDegrees: 0,
     isFlat: false,
+    isStable: true,
+  },
+  audioOutput: {
+    category: 'phone_speaker',
+    deviceName: 'Phone Speaker',
+    isExternal: false,
   },
   isWifiConnected: true,
   isNetworkConnected: true,
+  isBackgroundServiceRunning: false,
   permissions: {
     notificationListener: false,
     listenerConnected: false,
     location: false,
     postNotifications: true,
+    bluetoothConnect: true,
     batteryOptimizationExempt: false,
     overlayPermission: false,
+    fullScreenIntent: true,
   },
   setCharging: charging => set({charging}),
   setOrientation: orientation => set({orientation}),
-  setNetwork: (isWifiConnected, isNetworkConnected) => set({isWifiConnected, isNetworkConnected}),
+  setAudioOutput: audioOutput => set({audioOutput}),
+  setNetwork: (isWifiConnected, isNetworkConnected, bgRunning) =>
+    set(s => ({
+      isWifiConnected,
+      isNetworkConnected,
+      isBackgroundServiceRunning: bgRunning ?? s.isBackgroundServiceRunning,
+    })),
   setPermissions: permissions => set({permissions}),
 }));

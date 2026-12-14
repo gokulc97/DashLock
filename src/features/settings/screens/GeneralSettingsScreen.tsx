@@ -27,13 +27,24 @@ export const GeneralSettingsScreen: React.FC = () => {
     <ScrollView
       style={[styles.container, {backgroundColor: theme.background}]}
       contentContainerStyle={styles.content}>
-      <Text style={[styles.heading, {color: theme.textPrimary}]}>General Settings</Text>
+      <Text style={[styles.heading, {color: theme.textPrimary}]}>StandBy & System Settings</Text>
 
+      <Text style={[styles.section, {color: theme.textMuted}]}>STANDBY & BACKGROUND MONITORING</Text>
       <View style={[styles.card, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
         <ToggleRow
           label="Enable Smart StandBy"
           value={s.standByEnabled}
           onChange={v => s.updateSettings({standByEnabled: v})}
+        />
+        <ToggleRow
+          label="Background StandBy Service (Works When Closed)"
+          value={s.foregroundServiceEnabled}
+          onChange={v => s.updateSettings({foregroundServiceEnabled: v})}
+        />
+        <ToggleRow
+          label="Only Activate When Screen Is Locked"
+          value={s.requireLockScreen}
+          onChange={v => s.updateSettings({requireLockScreen: v})}
         />
         <ToggleRow
           label="Keep Screen Awake in StandBy"
@@ -45,6 +56,62 @@ export const GeneralSettingsScreen: React.FC = () => {
           value={s.burnInProtection}
           onChange={v => s.updateSettings({burnInProtection: v})}
         />
+        <View style={styles.row}>
+          <Text style={{color: theme.textPrimary, fontWeight: '700', flex: 1}}>
+            Orientation Stability: {(s.stabilityDurationMs / 1000).toFixed(1)}s
+          </Text>
+          <View style={styles.stepGroup}>
+            <Pressable
+              onPress={() =>
+                s.updateSettings({stabilityDurationMs: Math.max(500, s.stabilityDurationMs - 500)})
+              }
+              style={[styles.stepBtn, {backgroundColor: theme.surfaceElevated}]}>
+              <Text style={{color: theme.textPrimary, fontWeight: '800'}}>-</Text>
+            </Pressable>
+            <Pressable
+              onPress={() =>
+                s.updateSettings({stabilityDurationMs: Math.min(5000, s.stabilityDurationMs + 500)})
+              }
+              style={[styles.stepBtn, {backgroundColor: theme.surfaceElevated}]}>
+              <Text style={{color: theme.textPrimary, fontWeight: '800'}}>+</Text>
+            </Pressable>
+          </View>
+        </View>
+      </View>
+
+      <Text style={[styles.section, {color: theme.textMuted}]}>MUSIC, LYRICS & AUDIO OUTPUT</Text>
+      <View style={[styles.card, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
+        <ToggleRow
+          label="Automatic Lyrics Discovery"
+          value={s.autoLyricsSearch}
+          onChange={v => s.updateSettings({autoLyricsSearch: v})}
+        />
+        <ToggleRow
+          label="Show Audio Output Device Indicator"
+          value={s.showAudioOutputIndicator}
+          onChange={v => s.updateSettings({showAudioOutputIndicator: v})}
+        />
+        <View style={styles.row}>
+          <Text style={{color: theme.textPrimary, fontWeight: '700', flex: 1}}>
+            Lyrics Sync Offset: {s.lyricsSyncOffsetMs >= 0 ? `+${s.lyricsSyncOffsetMs}` : s.lyricsSyncOffsetMs}ms
+          </Text>
+          <View style={styles.stepGroup}>
+            <Pressable
+              onPress={() => s.updateSettings({lyricsSyncOffsetMs: s.lyricsSyncOffsetMs - 200})}
+              style={[styles.stepBtn, {backgroundColor: theme.surfaceElevated}]}>
+              <Text style={{color: theme.textPrimary, fontWeight: '800'}}>-200</Text>
+            </Pressable>
+            <Pressable
+              onPress={() => s.updateSettings({lyricsSyncOffsetMs: s.lyricsSyncOffsetMs + 200})}
+              style={[styles.stepBtn, {backgroundColor: theme.surfaceElevated}]}>
+              <Text style={{color: theme.textPrimary, fontWeight: '800'}}>+200</Text>
+            </Pressable>
+          </View>
+        </View>
+      </View>
+
+      <Text style={[styles.section, {color: theme.textMuted}]}>CLOCK & PERFORMANCE</Text>
+      <View style={[styles.card, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
         <ToggleRow
           label="Show Seconds on Clock"
           value={s.showSeconds}
@@ -56,9 +123,14 @@ export const GeneralSettingsScreen: React.FC = () => {
           onChange={v => s.updateSettings({use24Hour: v})}
         />
         <ToggleRow
-          label="Background Charging Service"
-          value={s.foregroundServiceEnabled}
-          onChange={v => s.updateSettings({foregroundServiceEnabled: v})}
+          label="Low-Power Mode (Disable Visual Effects)"
+          value={s.lowPowerMode}
+          onChange={v => s.updateSettings({lowPowerMode: v})}
+        />
+        <ToggleRow
+          label="Disable Effects on Battery Saver"
+          value={s.disableEffectsOnBatterySaver}
+          onChange={v => s.updateSettings({disableEffectsOnBatterySaver: v})}
         />
       </View>
 
@@ -126,6 +198,8 @@ const styles = StyleSheet.create({
   section: {fontSize: 11, fontWeight: '800', letterSpacing: 1.2, marginTop: 6},
   card: {borderWidth: 1, borderRadius: radii.md, padding: spacing.md, gap: 14},
   row: {flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center'},
+  stepGroup: {flexDirection: 'row', gap: 8},
+  stepBtn: {paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8},
   wrap: {flexDirection: 'row', flexWrap: 'wrap', gap: 10},
   chip: {borderWidth: 1, borderRadius: radii.pill, paddingHorizontal: 14, paddingVertical: 10},
 });

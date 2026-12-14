@@ -19,14 +19,34 @@ data class ChargingStatePayload(
     }
 }
 
+/**
+ * Physical orientation state derived from Accelerometer / Rotation Vector sensors,
+ * independent of Android's Auto-Rotate setting.
+ */
 data class OrientationStatePayload(
     val orientation: String, // "landscape" | "portrait"
+    val physicalState: String, // "portrait" | "landscape_left" | "landscape_right" | "face_up" | "face_down" | "unknown"
     val rotationDegrees: Int,
-    val isFlat: Boolean
+    val isFlat: Boolean,
+    val isStable: Boolean
 ) {
     fun toWritableMap(): WritableMap = Arguments.createMap().apply {
         putString("orientation", orientation)
+        putString("physicalState", physicalState)
         putInt("rotationDegrees", rotationDegrees)
         putBoolean("isFlat", isFlat)
+        putBoolean("isStable", isStable)
+    }
+}
+
+data class AudioOutputPayload(
+    val category: String, // "phone_speaker" | "wired_headphones" | "bluetooth_headphones" | "bluetooth_speaker" | "usb_dac" | "external" | "unavailable"
+    val deviceName: String,
+    val isExternal: Boolean
+) {
+    fun toWritableMap(): WritableMap = Arguments.createMap().apply {
+        putString("category", category)
+        putString("deviceName", deviceName)
+        putBoolean("isExternal", isExternal)
     }
 }

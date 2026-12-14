@@ -1,18 +1,23 @@
+import {useLyricsStore} from '@/app/store/useLyricsStore';
 import {useMusicStore} from '@/app/store/useMusicStore';
+import {useSystemStore} from '@/app/store/useSystemStore';
 import {lyricsCacheRepository} from '@/database/repositories/LyricsCacheRepository';
 import {shouldTriggerStandBy} from '@/features/standby/services/standByActivationService';
 import {mockBridge} from '@/native/android/DashLockNative';
 
-describe('musicSession, lyricsCache & standByActivation', () => {
+describe('musicSession, audioOutput, lyricsCache & standByActivation', () => {
   it('updates music store from mock MediaSession and dispatches transport actions', async () => {
     mockBridge.emitMusicSession({
       sessionId: 's1',
-      packageName: 'com.spotify.music',
-      appName: 'Spotify',
+      packageName: 'com.apple.android.music',
+      appName: 'Apple Music',
       title: 'Starlight',
       artist: 'Muse',
       album: 'Black Holes and Revelations',
       artworkUri: null,
+      artworkPrimaryColor: '#1E293B',
+      artworkSecondaryColor: '#0F172A',
+      artworkAccentColor: '#FA243C',
       durationMs: 240_000,
       positionMs: 15_000,
       isPlaying: true,
@@ -28,14 +33,27 @@ describe('musicSession, lyricsCache & standByActivation', () => {
 
     const current = await mockBridge.getCurrentMusicSession();
     useMusicStore.getState().setSession(current);
-    expect(useMusicStore.getState().session?.displayAppName).toBe('Spotify');
+    expect(useMusicStore.getState().session?.displayAppName).toBe('Apple Music');
+    expect(useMusicStore.getState().session?.artworkAccentColor).toBe('#FA243C');
 
     await mockBridge.dispatchMediaAction('pause');
     const paused = await mockBridge.getCurrentMusicSession();
     expect(paused?.isPlaying).toBe(false);
   });
 
-  it('caches and retrieves lyrics prioritizing higher sync level', () => {
+  it('tracks audio output route changes', async () => {
+    mockBridge.emitAudioOutput({
+      category: 'bluetooth_headphones',
+      deviceName: 'Sony WH-1000XM5',
+      isExternal: true,
+    });
+    const route = await mockBridge.getAudioOutput();
+    useSystemStore.getState().setAudioOutput(route);
+    expect(useSystemStore.getState().audioOutput.deviceName).toBe('Sony WH-1000XM5');
+    expect(useSystemStore.getState().audioOutput.category).toBe('bluetooth_headphones');
+  });
+
+  it('caches and retrieves lyrics prioritizing higher sync level and clears on track change', () => {
     lyricsCacheRepository.clearAll();
     lyricsCacheRepository.save({
       id: 'p1',
@@ -44,6 +62,7 @@ describe('musicSession, lyricsCache & standByActivation', () => {
       durationMs: 240_000,
       provider: 'lrclib',
       syncLevel: 'line',
+      timingSource: 'original',
       language: 'en',
       confidence: 0.9,
       plainLyrics: 'Far away',
@@ -55,9 +74,14 @@ describe('musicSession, lyricsCache & standByActivation', () => {
     expect(hit).not.toBeNull();
     expect(hit?.syncLevel).toBe('line');
     expect(lyricsCacheRepository.count()).toBe(1);
+
+    useLyricsStore.getState().setDocument(hit);
+    expect(useLyricsStore.getState().document?.title).toBe('Starlight');
+    useLyricsStore.getState().clear();
+    expect(useLyricsStore.getState().document).toBeNull();
   });
 
-  it('evaluates StandBy activation rules accurately', () => {
+  it('evaluates physical landscape StandBy activation rules accurately', () => {
     expect(
       shouldTriggerStandBy({
         enabled: true,
@@ -69,7 +93,13 @@ describe('musicSession, lyricsCache & standByActivation', () => {
           temperatureCelsius: 30,
           isBatterySaverOn: false,
         },
-        orientation: {orientation: 'landscape', rotationDegrees: 90, isFlat: false},
+        orientation: {
+          orientation: 'landscape',
+          physicalState: 'landscape_left',
+          rotationDegrees: 270,
+          isFlat: false,
+          isStable: true,
+        },
       }),
     ).toBe(true);
 
@@ -84,7 +114,13 @@ describe('musicSession, lyricsCache & standByActivation', () => {
           temperatureCelsius: 30,
           isBatterySaverOn: false,
         },
-        orientation: {orientation: 'landscape', rotationDegrees: 90, isFlat: false},
+        orientation: {
+          orientation: 'landscape',
+          physicalState: 'landscape_right',
+          rotationDegrees: 90,
+          isFlat: false,
+          isStable: true,
+        },
       }),
     ).toBe(false);
   });

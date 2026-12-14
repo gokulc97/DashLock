@@ -6,6 +6,7 @@ export const DEFAULT_LYRICS_STYLE: LyricsStyleSettings = {
   fontFamily: 'system',
   activeSyllableColor: '#FF5E7E',
   activeWordColor: '#FFFFFF',
+  completedSyllableColor: '#E2E8F0',
   inactiveOpacity: 0.36,
   textAlign: 'center',
   showTranslation: true,

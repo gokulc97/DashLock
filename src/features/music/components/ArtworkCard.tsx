@@ -7,26 +7,46 @@ interface ArtworkCardProps {
   artworkUri: string | null;
   size?: number;
   title?: string;
+  glowColor?: string | null;
 }
 
-export const ArtworkCard: React.FC<ArtworkCardProps> = ({artworkUri, size = 140, title}) => {
+export const ArtworkCard: React.FC<ArtworkCardProps> = ({
+  artworkUri,
+  size = 140,
+  title,
+  glowColor,
+}) => {
   const theme = useTheme();
 
   if (artworkUri) {
     return (
-      <Image
-        source={{uri: artworkUri}}
-        style={[
-          styles.image,
-          {
-            width: size,
-            height: size,
-            borderRadius: radii.md,
-            borderColor: theme.cardBorder,
-          },
-        ]}
-        resizeMode="cover"
-      />
+      <View
+        style={
+          glowColor
+            ? {
+                shadowColor: glowColor,
+                shadowOffset: {width: 0, height: 0},
+                shadowOpacity: 0.65,
+                shadowRadius: 22,
+                elevation: 12,
+                borderRadius: radii.md,
+              }
+            : undefined
+        }>
+        <Image
+          source={{uri: artworkUri}}
+          style={[
+            styles.image,
+            {
+              width: size,
+              height: size,
+              borderRadius: radii.md,
+              borderColor: glowColor || theme.cardBorder,
+            },
+          ]}
+          resizeMode="cover"
+        />
+      </View>
     );
   }
 

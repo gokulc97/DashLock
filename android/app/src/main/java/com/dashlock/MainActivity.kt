@@ -1,10 +1,12 @@
 package com.dashlock
 
+import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
-import android.os.Build
+import com.dashlock.native.StandByCoordinator
 import com.facebook.react.ReactActivity
 import com.facebook.react.ReactActivityDelegate
 import com.facebook.react.defaults.DefaultNewArchitectureEntryPoint.fabricEnabled
@@ -19,7 +21,25 @@ class MainActivity : ReactActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(null)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(true)
+            setTurnScreenOn(true)
+        }
         enableEdgeToEdgeImmersive()
+        handleStandByIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleStandByIntent(intent)
+    }
+
+    private fun handleStandByIntent(intent: Intent?) {
+        val reason = intent?.getStringExtra("dashlock_standby_trigger") ?: return
+        val coordinator = StandByCoordinator.getInstance(applicationContext)
+        coordinator.onStandByTrigger?.invoke(reason)
+        pendingTriggerReason = reason
     }
 
     private fun enableEdgeToEdgeImmersive() {
@@ -39,5 +59,10 @@ class MainActivity : ReactActivity() {
                     or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
             )
         }
+    }
+
+    companion object {
+        @Volatile
+        var pendingTriggerReason: String? = null
     }
 }

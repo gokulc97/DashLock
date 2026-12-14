@@ -12,6 +12,9 @@ import {shouldTriggerStandBy} from '../services/standByActivationService';
 export function useStandByLifecycle(): void {
   const standByEnabled = useSettingsStore(s => s.standByEnabled);
   const activationMode = useSettingsStore(s => s.activationMode);
+  const requireLockScreen = useSettingsStore(s => s.requireLockScreen);
+  const stabilityDurationMs = useSettingsStore(s => s.stabilityDurationMs);
+  const foregroundServiceEnabled = useSettingsStore(s => s.foregroundServiceEnabled);
   const weatherCity = useSettingsStore(s => s.weatherCity);
 
   useEffect(() => {
@@ -19,7 +22,21 @@ export function useStandByLifecycle(): void {
     let unsubMusic: (() => void) | undefined;
 
     DashLockNative.startMonitoring().catch(() => {});
-    DashLockNative.setStandByConfig(standByEnabled, activationMode).catch(() => {});
+    DashLockNative.setStandByConfig(
+      standByEnabled,
+      activationMode,
+      requireLockScreen,
+      stabilityDurationMs,
+      foregroundServiceEnabled,
+    ).catch(() => {});
+
+    DashLockNative.getPendingStandByTrigger()
+      .then(reason => {
+        if (mounted && reason) {
+          useStandByStore.getState().activate(reason);
+        }
+      })
+      .catch(() => {});
 
     DashLockNative.getSystemStatus()
       .then(status => {
@@ -28,7 +45,16 @@ export function useStandByLifecycle(): void {
         if (status.orientation) {
           useSystemStore.getState().setOrientation(status.orientation);
         }
-        useSystemStore.getState().setNetwork(status.isWifiConnected, status.isNetworkConnected);
+        if (status.audioOutput) {
+          useSystemStore.getState().setAudioOutput(status.audioOutput);
+        }
+        useSystemStore
+          .getState()
+          .setNetwork(
+            status.isWifiConnected,
+            status.isNetworkConnected,
+            status.isBackgroundServiceRunning,
+          );
       })
       .catch(() => {});
 
@@ -75,6 +101,10 @@ export function useStandByLifecycle(): void {
       }
     });
 
+    const unsubAudio = DashLockNative.onAudioOutputChanged(output => {
+      useSystemStore.getState().setAudioOutput(output);
+    });
+
     const unsubTrigger = DashLockNative.onStandByTriggered(({reason}) => {
       useStandByStore.getState().activate(reason);
     });
@@ -86,7 +116,10 @@ export function useStandByLifecycle(): void {
       const music = useMusicStore.getState();
       if (music.session?.isPlaying) {
         music.tickPosition();
-        useLyricsStore.getState().updatePosition(useMusicStore.getState().interpolatedPositionMs);
+        const offset = useSettingsStore.getState().lyricsSyncOffsetMs;
+        useLyricsStore
+          .getState()
+          .updatePosition(useMusicStore.getState().interpolatedPositionMs + offset);
       }
     }, 120);
 
@@ -96,8 +129,16 @@ export function useStandByLifecycle(): void {
       unsubMusic?.();
       unsubCharging();
       unsubOrientation();
+      unsubAudio();
       unsubTrigger();
       DashLockNative.stopMonitoring().catch(() => {});
     };
-  }, [standByEnabled, activationMode, weatherCity]);
+  }, [
+    standByEnabled,
+    activationMode,
+    requireLockScreen,
+    stabilityDurationMs,
+    foregroundServiceEnabled,
+    weatherCity,
+  ]);
 }

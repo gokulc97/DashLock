@@ -8,6 +8,7 @@ import {useSettingsStore} from '@/app/store/useSettingsStore';
 import {useTheme} from '@/core/theme/ThemeContext';
 import {spacing} from '@/core/theme/tokens';
 import {LyricsPresentationStyle} from '@/core/types';
+import {MusicVisualEffectsLayer} from '@/features/standby/components/MusicVisualEffectsLayer';
 import {SynchronizedLyricsView} from '../components/SynchronizedLyricsView';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'FullScreenLyrics'>;
@@ -33,6 +34,7 @@ export const FullScreenLyricsScreen: React.FC<Props> = ({navigation}) => {
 
   return (
     <View style={[styles.container, {backgroundColor: theme.background}]}>
+      <MusicVisualEffectsLayer />
       <View style={styles.header}>
         <Pressable onPress={() => navigation.goBack()}>
           <Text style={[styles.navBtn, {color: theme.textSecondary}]}>← Back</Text>

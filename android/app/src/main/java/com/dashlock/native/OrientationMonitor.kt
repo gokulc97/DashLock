@@ -1,69 +1,164 @@
 package com.dashlock.native
 
 import android.content.Context
-import android.content.res.Configuration
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
 import android.hardware.SensorManager
-import android.view.OrientationEventListener
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import com.dashlock.native.models.OrientationStatePayload
+import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.sqrt
 
 /**
- * Monitors device orientation with hysteresis to avoid rapid landscape/portrait flicker
- * when the phone sits near 45 degrees on a charging stand.
+ * Detects physical device orientation using hardware Accelerometer (gravity vector),
+ * completely independent of Android's Auto-Rotate / logical screen lock setting.
+ *
+ * Classifies:
+ * - "portrait"
+ * - "landscape_left"
+ * - "landscape_right"
+ * - "face_up"
+ * - "face_down"
+ * - "unknown"
+ *
+ * Applies a configurable stability threshold (stabilityDurationMs) before confirming
+ * orientation changes so brief hand movements do not falsely trigger StandBy.
  */
 class OrientationMonitor(
     private val context: Context,
     private val onOrientationChanged: (OrientationStatePayload) -> Unit
-) {
-    private var lastOrientation: String? = null
+) : SensorEventListener {
 
-    private val listener = object : OrientationEventListener(context, SensorManager.SENSOR_DELAY_NORMAL) {
-        override fun onOrientationChanged(degrees: Int) {
-            if (degrees == ORIENTATION_UNKNOWN) {
-                emitIfChanged("portrait", 0, true)
-                return
-            }
+    private val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+    private val accelerometer: Sensor? = sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+    private val mainHandler = Handler(Looper.getMainLooper())
 
-            // Hysteresis bands: landscape around 90 (60..120) or 270 (240..300)
-            val isLandscape = (degrees in 60..120) || (degrees in 240..300)
-            val isPortrait = (degrees <= 30 || degrees >= 330) || (degrees in 150..210)
+    @Volatile
+    var stabilityDurationMs: Long = 1500L
 
-            val resolved = when {
-                isLandscape -> "landscape"
-                isPortrait -> "portrait"
-                else -> lastOrientation ?: getSystemOrientation()
-            }
-
-            emitIfChanged(resolved, degrees, false)
-        }
-    }
+    private var isRunning = false
+    private var candidatePhysicalState: String = "unknown"
+    private var candidateStartElapsedMs: Long = 0L
+    private var confirmedPhysicalState: String = "portrait"
+    private var lastDegrees: Int = 0
+    private var pendingConfirmRunnable: Runnable? = null
 
     fun start() {
-        emitIfChanged(getSystemOrientation(), 0, false)
-        if (listener.canDetectOrientation()) {
-            listener.enable()
+        if (isRunning) return
+        isRunning = true
+        if (accelerometer != null) {
+            sensorManager?.registerListener(this, accelerometer, SensorManager.SENSOR_DELAY_NORMAL)
         }
     }
 
     fun stop() {
-        listener.disable()
+        isRunning = false
+        pendingConfirmRunnable?.let { mainHandler.removeCallbacks(it) }
+        pendingConfirmRunnable = null
+        sensorManager?.unregisterListener(this)
     }
 
     fun getCurrentState(): OrientationStatePayload {
-        val current = lastOrientation ?: getSystemOrientation()
-        return OrientationStatePayload(current, 0, false)
+        val isLand = confirmedPhysicalState == "landscape_left" || confirmedPhysicalState == "landscape_right"
+        val isFlat = confirmedPhysicalState == "face_up" || confirmedPhysicalState == "face_down"
+        return OrientationStatePayload(
+            orientation = if (isLand) "landscape" else "portrait",
+            physicalState = confirmedPhysicalState,
+            rotationDegrees = lastDegrees,
+            isFlat = isFlat,
+            isStable = true
+        )
     }
 
-    private fun getSystemOrientation(): String {
-        val configOrientation = context.resources.configuration.orientation
-        return if (configOrientation == Configuration.ORIENTATION_LANDSCAPE) "landscape" else "portrait"
+    override fun onSensorChanged(event: SensorEvent?) {
+        if (event?.sensor?.type != Sensor.TYPE_ACCELEROMETER) return
+        val x = event.values[0]
+        val y = event.values[1]
+        val z = event.values[2]
+
+        val norm = sqrt(x * x + y * y + z * z)
+        if (norm < 0.5f) return
+
+        val nx = x / norm
+        val ny = y / norm
+        val nz = z / norm
+
+        // Angle in degrees around Z-axis (0 = upright portrait, 90 = landscape right, 270 = landscape left)
+        val angleRad = atan2(-nx.toDouble(), ny.toDouble())
+        var deg = Math.toDegrees(angleRad).toInt()
+        if (deg < 0) deg += 360
+        lastDegrees = deg
+
+        val classified = classifyGravity(nx, ny, nz, deg)
+        handleClassification(classified, deg)
     }
 
-    private fun emitIfChanged(orientation: String, degrees: Int, isFlat: Boolean) {
-        if (orientation != lastOrientation) {
-            lastOrientation = orientation
-            val payload = OrientationStatePayload(orientation, degrees, isFlat)
-            onOrientationChanged(payload)
-            StandByCoordinator.getInstance(context).onOrientationUpdated(payload)
+    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {
+        // Not required
+    }
+
+    private fun classifyGravity(nx: Float, ny: Float, nz: Float, deg: Int): String {
+        // Device lying flat (screen pointing up or down, |nz| > 0.85)
+        if (abs(nz) > 0.85f && abs(nx) < 0.45f && abs(ny) < 0.45f) {
+            return if (nz > 0f) "face_up" else "face_down"
         }
+
+        // Hysteresis bands for physical landscape vs portrait
+        return when {
+            deg in 55..125 -> "landscape_right"
+            deg in 235..305 -> "landscape_left"
+            deg <= 35 || deg >= 325 || deg in 145..215 -> "portrait"
+            else -> candidatePhysicalState.takeIf { it != "unknown" } ?: confirmedPhysicalState
+        }
+    }
+
+    private fun handleClassification(classified: String, deg: Int) {
+        if (classified == confirmedPhysicalState) {
+            candidatePhysicalState = classified
+            pendingConfirmRunnable?.let { mainHandler.removeCallbacks(it) }
+            pendingConfirmRunnable = null
+            return
+        }
+
+        val now = SystemClock.elapsedRealtime()
+        if (classified != candidatePhysicalState) {
+            candidatePhysicalState = classified
+            candidateStartElapsedMs = now
+            pendingConfirmRunnable?.let { mainHandler.removeCallbacks(it) }
+
+            val delay = stabilityDurationMs.coerceIn(0L, 10_000L)
+            val runnable = Runnable {
+                if (isRunning && candidatePhysicalState == classified) {
+                    confirmState(classified, deg)
+                }
+            }
+            pendingConfirmRunnable = runnable
+            mainHandler.postDelayed(runnable, delay)
+        } else if (now - candidateStartElapsedMs >= stabilityDurationMs) {
+            pendingConfirmRunnable?.let { mainHandler.removeCallbacks(it) }
+            pendingConfirmRunnable = null
+            confirmState(classified, deg)
+        }
+    }
+
+    private fun confirmState(physicalState: String, deg: Int) {
+        if (physicalState == confirmedPhysicalState) return
+        confirmedPhysicalState = physicalState
+        val isLand = physicalState == "landscape_left" || physicalState == "landscape_right"
+        val isFlat = physicalState == "face_up" || physicalState == "face_down"
+
+        val payload = OrientationStatePayload(
+            orientation = if (isLand) "landscape" else "portrait",
+            physicalState = physicalState,
+            rotationDegrees = deg,
+            isFlat = isFlat,
+            isStable = true
+        )
+        onOrientationChanged(payload)
+        StandByCoordinator.getInstance(context).onOrientationUpdated(payload)
     }
 }

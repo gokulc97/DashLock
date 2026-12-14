@@ -6,16 +6,35 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
 import android.os.PowerManager
+import androidx.core.content.ContextCompat
 import com.dashlock.native.models.ChargingStatePayload
 
 class ChargingReceiver(
-    private val onChargingChanged: (ChargingStatePayload) -> Unit
+    private val onChargingChanged: ((ChargingStatePayload) -> Unit)? = null
 ) : BroadcastReceiver() {
+
+    // Zero-arg constructor required when instantiated by Android manifest <receiver>
+    constructor() : this(null)
 
     override fun onReceive(context: Context, intent: Intent?) {
         val state = readCurrentState(context)
-        onChargingChanged(state)
-        StandByCoordinator.getInstance(context).onChargingStateUpdated(state)
+        onChargingChanged?.invoke(state)
+
+        val coordinator = StandByCoordinator.getInstance(context)
+        if (intent?.action == Intent.ACTION_POWER_CONNECTED &&
+            coordinator.backgroundMonitoringEnabled &&
+            coordinator.enabled
+        ) {
+            try {
+                ContextCompat.startForegroundService(
+                    context,
+                    Intent(context, StandByForegroundService::class.java)
+                )
+            } catch (_: Exception) {
+            }
+        }
+
+        coordinator.onChargingStateUpdated(state)
     }
 
     companion object {

@@ -13,20 +13,31 @@ export function syncProviderCredentialsFromSettings(): void {
   );
 }
 
+function triggerAutoLyricsIfEnabled(session: {
+  title: string;
+  artist: string;
+  album?: string;
+  durationMs?: number;
+}): void {
+  const {autoLyricsSearch} = useSettingsStore.getState();
+  if (!autoLyricsSearch) return;
+  if (!session.title.trim() || !session.artist.trim()) return;
+
+  useLyricsStore.getState().fetchForTrack({
+    title: session.title.trim(),
+    artist: session.artist.trim(),
+    album: session.album?.trim() || undefined,
+    durationMs: session.durationMs,
+  });
+}
+
 export async function initializeMusicSessionBridge(): Promise<() => void> {
   syncProviderCredentialsFromSettings();
 
   const initial = await DashLockNative.getCurrentMusicSession();
   if (initial) {
     useMusicStore.getState().setSession(initial);
-    if (initial.title && initial.artist) {
-      useLyricsStore.getState().fetchForTrack({
-        title: initial.title,
-        artist: initial.artist,
-        album: initial.album,
-        durationMs: initial.durationMs,
-      });
-    }
+    triggerAutoLyricsIfEnabled(initial);
   }
 
   const unsub = DashLockNative.onMusicSessionChanged(session => {
@@ -37,18 +48,11 @@ export async function initializeMusicSessionBridge(): Promise<() => void> {
       return;
     }
 
-    const trackChanged =
-      !prev ||
-      prev.title !== session.title ||
-      prev.artist !== session.artist;
+    const prevKey = prev ? `${prev.artist.trim().toLowerCase()}::${prev.title.trim().toLowerCase()}` : '';
+    const nextKey = `${session.artist.trim().toLowerCase()}::${session.title.trim().toLowerCase()}`;
 
-    if (trackChanged) {
-      useLyricsStore.getState().fetchForTrack({
-        title: session.title,
-        artist: session.artist,
-        album: session.album,
-        durationMs: session.durationMs,
-      });
+    if (prevKey !== nextKey) {
+      triggerAutoLyricsIfEnabled(session);
     }
   });
 

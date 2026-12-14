@@ -4,10 +4,13 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Color
 import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -33,6 +36,7 @@ class MediaSessionTracker private constructor(private val context: Context) {
     private var isRegistered = false
     private var lastArtworkHash: String? = null
     private var lastArtworkUri: String? = null
+    private var lastArtworkColors: Triple<String, String, String>? = null
 
     var onSessionChanged: ((MusicSessionPayload?) -> Unit)? = null
 
@@ -200,6 +204,7 @@ class MediaSessionTracker private constructor(private val context: Context) {
         val durationMs = metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
 
         val artworkUri = resolveArtworkUri(metadata)
+        val artworkColors = resolveArtworkColors(metadata, artworkUri)
 
         val playbackStateInt = state?.state ?: PlaybackState.STATE_NONE
         val isPlaying = playbackStateInt == PlaybackState.STATE_PLAYING ||
@@ -233,6 +238,9 @@ class MediaSessionTracker private constructor(private val context: Context) {
             artist = artist,
             album = album,
             artworkUri = artworkUri,
+            artworkPrimaryColor = artworkColors?.first,
+            artworkSecondaryColor = artworkColors?.second,
+            artworkAccentColor = artworkColors?.third,
             durationMs = durationMs.coerceAtLeast(0L),
             positionMs = if (durationMs > 0L) computedPosition.coerceAtMost(durationMs) else computedPosition,
             isPlaying = isPlaying,
@@ -292,10 +300,105 @@ class MediaSessionTracker private constructor(private val context: Context) {
             val uri = "file://${file.absolutePath}"
             lastArtworkHash = hash
             lastArtworkUri = uri
+            lastArtworkColors = extractDominantColors(bitmap)
             uri
         } catch (_: Exception) {
             null
         }
+    }
+
+    private fun resolveArtworkColors(
+        metadata: MediaMetadata?,
+        artworkUri: String?
+    ): Triple<String, String, String>? {
+        val bitmap: Bitmap? = metadata?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+            ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_ART)
+            ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+            ?: loadBitmapFromUri(artworkUri)
+
+        if (bitmap == null) return lastArtworkColors
+        val colors = extractDominantColors(bitmap)
+        lastArtworkColors = colors
+        return colors
+    }
+
+    private fun loadBitmapFromUri(uriStr: String?): Bitmap? {
+        if (uriStr.isNullOrBlank()) return null
+        return try {
+            val opts = BitmapFactory.Options().apply { inSampleSize = 8 }
+            if (uriStr.startsWith("content://")) {
+                context.contentResolver.openInputStream(Uri.parse(uriStr))?.use {
+                    BitmapFactory.decodeStream(it, null, opts)
+                }
+            } else if (uriStr.startsWith("file://")) {
+                BitmapFactory.decodeFile(Uri.parse(uriStr).path, opts)
+            } else {
+                null
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun extractDominantColors(bitmap: Bitmap): Triple<String, String, String> {
+        val w = bitmap.width
+        val h = bitmap.height
+        if (w <= 0 || h <= 0) return Triple("#1E293B", "#0F172A", "#FF5E7E")
+
+        val stepX = (w / 10).coerceAtLeast(1)
+        val stepY = (h / 10).coerceAtLeast(1)
+
+        var rSum = 0L
+        var gSum = 0L
+        var bSum = 0L
+        var count = 0L
+
+        var bestSat = -1f
+        var vibrantColor = Color.rgb(255, 94, 126)
+        val hsv = FloatArray(3)
+
+        var y = 0
+        while (y < h) {
+            var x = 0
+            while (x < w) {
+                val px = bitmap.getPixel(x, y)
+                val r = Color.red(px)
+                val g = Color.green(px)
+                val b = Color.blue(px)
+                rSum += r
+                gSum += g
+                bSum += b
+                count++
+
+                Color.RGBToHSV(r, g, b, hsv)
+                val score = hsv[1] * (0.4f + 0.6f * hsv[2])
+                if (hsv[2] > 0.25f && score > bestSat) {
+                    bestSat = score
+                    vibrantColor = px
+                }
+                x += stepX
+            }
+            y += stepY
+        }
+
+        val avgR = if (count > 0) (rSum / count).toInt().coerceIn(0, 255) else 30
+        val avgG = if (count > 0) (gSum / count).toInt().coerceIn(0, 255) else 41
+        val avgB = if (count > 0) (bSum / count).toInt().coerceIn(0, 255) else 59
+
+        val primaryHex = String.format("#%02X%02X%02X", avgR, avgG, avgB)
+        val secondaryHex = String.format(
+            "#%02X%02X%02X",
+            (avgR * 0.55f).toInt(),
+            (avgG * 0.55f).toInt(),
+            (avgB * 0.55f).toInt()
+        )
+        val accentHex = String.format(
+            "#%02X%02X%02X",
+            Color.red(vibrantColor),
+            Color.green(vibrantColor),
+            Color.blue(vibrantColor)
+        )
+        return Triple(primaryHex, secondaryHex, accentHex)
     }
 
     companion object {

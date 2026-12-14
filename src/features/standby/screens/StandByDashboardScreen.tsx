@@ -8,8 +8,10 @@ import {useTheme} from '@/core/theme/ThemeContext';
 import {spacing} from '@/core/theme/tokens';
 import {BatteryBadge} from '@/features/battery/components/BatteryBadge';
 import {DashboardRenderer} from '@/features/dashboard/components/DashboardRenderer';
+import {AudioOutputBadge} from '@/features/music/components/AudioOutputBadge';
 import {DashLockNative} from '@/native/android/DashLockNative';
 import {BurnInShiftContainer} from '../components/BurnInShiftContainer';
+import {MusicVisualEffectsLayer} from '../components/MusicVisualEffectsLayer';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'StandByDashboard'>;
 
@@ -20,24 +22,36 @@ export const StandByDashboardScreen: React.FC<Props> = ({navigation}) => {
   const deactivate = useStandByStore(s => s.deactivate);
 
   useEffect(() => {
+    // Always force landscape for StandBy regardless of Samsung Auto-Rotate lock
+    DashLockNative.setForceLandscape(true).catch(() => {});
+    DashLockNative.setStandByVisible(true).catch(() => {});
     DashLockNative.setKeepScreenAwake(keepScreenAwake).catch(() => {});
+
     return () => {
+      DashLockNative.setForceLandscape(false).catch(() => {});
+      DashLockNative.setStandByVisible(false).catch(() => {});
       DashLockNative.setKeepScreenAwake(false).catch(() => {});
     };
   }, [keepScreenAwake]);
 
   const handleExit = () => {
+    // Exit StandBy UI while keeping native background & MediaSession monitoring active
+    DashLockNative.markStandByExited().catch(() => {});
     deactivate();
     navigation.goBack();
   };
 
   return (
     <View style={[styles.container, {backgroundColor: theme.background}]}>
+      <MusicVisualEffectsLayer />
       <BurnInShiftContainer enabled={burnInProtection} style={styles.inner}>
         <View style={styles.topBar}>
-          <Pressable onPress={handleExit} style={styles.exitBtn}>
-            <Text style={[styles.exitText, {color: theme.textSecondary}]}>✕ Exit StandBy</Text>
-          </Pressable>
+          <View style={styles.topLeft}>
+            <Pressable onPress={handleExit} style={styles.exitBtn}>
+              <Text style={[styles.exitText, {color: theme.textSecondary}]}>✕ Exit StandBy</Text>
+            </Pressable>
+            <AudioOutputBadge />
+          </View>
           <View style={styles.topRight}>
             <Pressable onPress={() => navigation.navigate('FullScreenLyrics')}>
               <Text style={[styles.actionLink, {color: theme.accent}]}>Lyrics</Text>
@@ -59,13 +73,14 @@ export const StandByDashboardScreen: React.FC<Props> = ({navigation}) => {
 };
 
 const styles = StyleSheet.create({
-  container: {flex: 1, padding: spacing.md},
+  container: {flex: 1, padding: spacing.md, overflow: 'hidden'},
   inner: {flex: 1, gap: 12},
   topBar: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
   },
+  topLeft: {flexDirection: 'row', alignItems: 'center', gap: 12},
   exitBtn: {paddingVertical: 6, paddingHorizontal: 8},
   exitText: {fontSize: 13, fontWeight: '700'},
   topRight: {flexDirection: 'row', alignItems: 'center', gap: 16},

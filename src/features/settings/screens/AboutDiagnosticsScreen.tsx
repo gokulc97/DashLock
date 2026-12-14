@@ -24,10 +24,30 @@ export const AboutDiagnosticsScreen: React.FC = () => {
 
       <View style={[styles.card, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
         <DiagRow label="App Version" value="1.0.0" />
-        <DiagRow label="Native Bridge" value={DashLockNative.isNativeAvailable ? 'Android Kotlin' : 'Mock Dev Adapter'} />
-        <DiagRow label="Notification Listener" value={system.permissions.listenerConnected ? 'Connected' : 'Disconnected'} />
-        <DiagRow label="Charging" value={`${system.charging.isCharging ? 'Yes' : 'No'} (${system.charging.chargingType})`} />
-        <DiagRow label="Orientation" value={system.orientation.orientation} />
+        <DiagRow
+          label="Native Bridge"
+          value={DashLockNative.isNativeAvailable ? 'Android Kotlin' : 'Mock Dev Adapter'}
+        />
+        <DiagRow
+          label="Background Service"
+          value={system.isBackgroundServiceRunning ? 'Running' : 'Stopped'}
+        />
+        <DiagRow
+          label="Notification Listener"
+          value={system.permissions.listenerConnected ? 'Connected' : 'Disconnected'}
+        />
+        <DiagRow
+          label="Charging"
+          value={`${system.charging.isCharging ? 'Yes' : 'No'} (${system.charging.chargingType})`}
+        />
+        <DiagRow
+          label="Physical Orientation"
+          value={`${system.orientation.physicalState} (${system.orientation.rotationDegrees}°)`}
+        />
+        <DiagRow
+          label="Audio Output"
+          value={`${system.audioOutput.deviceName} (${system.audioOutput.category})`}
+        />
         <DiagRow label="Cached Lyrics" value={`${cacheCount} tracks`} />
       </View>
 

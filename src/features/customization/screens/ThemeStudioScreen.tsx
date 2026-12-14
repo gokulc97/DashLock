@@ -3,7 +3,7 @@ import {Pressable, ScrollView, StyleSheet, Switch, Text, View} from 'react-nativ
 import {useSettingsStore} from '@/app/store/useSettingsStore';
 import {useTheme} from '@/core/theme/ThemeContext';
 import {radii, spacing} from '@/core/theme/tokens';
-import {ThemeMode} from '@/core/types';
+import {ThemeMode, VisualEffectType} from '@/core/types';
 
 const ACCENTS = ['#FF5E7E', '#5EEAD4', '#38BDF8', '#F59E0B', '#A78BFA', '#22C55E'];
 const THEMES: Array<{id: ThemeMode; label: string}> = [
@@ -12,19 +12,34 @@ const THEMES: Array<{id: ThemeMode; label: string}> = [
   {id: 'light', label: 'Light'},
 ];
 
+const EFFECTS: Array<{id: VisualEffectType; label: string}> = [
+  {id: 'aurora', label: 'Aurora'},
+  {id: 'floating_particles', label: 'Floating Particles'},
+  {id: 'gradient_waves', label: 'Gradient Waves'},
+  {id: 'gradient_blobs', label: 'Gradient Blobs'},
+  {id: 'music_reactive_glow', label: 'Reactive Glow'},
+  {id: 'soft_pulses', label: 'Soft Pulses'},
+  {id: 'dynamic_album_bg', label: 'Album Color BG'},
+  {id: 'dust_particles', label: 'Dust Particles'},
+  {id: 'minimal_ambient', label: 'Minimal Ambient'},
+  {id: 'none', label: 'None'},
+];
+
 export const ThemeStudioScreen: React.FC = () => {
   const theme = useTheme();
   const themeMode = useSettingsStore(s => s.themeMode);
   const accentColor = useSettingsStore(s => s.accentColor);
   const lyricsStyle = useSettingsStore(s => s.lyricsStyle);
+  const visualEffects = useSettingsStore(s => s.visualEffects);
   const updateSettings = useSettingsStore(s => s.updateSettings);
   const updateLyricsStyle = useSettingsStore(s => s.updateLyricsStyle);
+  const updateVisualEffects = useSettingsStore(s => s.updateVisualEffects);
 
   return (
     <ScrollView
       style={[styles.container, {backgroundColor: theme.background}]}
       contentContainerStyle={styles.content}>
-      <Text style={[styles.heading, {color: theme.textPrimary}]}>Theme & Lyrics Studio</Text>
+      <Text style={[styles.heading, {color: theme.textPrimary}]}>Appearance & Visual Effects</Text>
 
       <Text style={[styles.section, {color: theme.textMuted}]}>APPEARANCE MODE</Text>
       <View style={styles.row}>
@@ -65,6 +80,78 @@ export const ThemeStudioScreen: React.FC = () => {
             ]}
           />
         ))}
+      </View>
+
+      <Text style={[styles.section, {color: theme.textMuted}]}>MUSIC VISUAL EFFECTS</Text>
+      <View style={[styles.card, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
+        <View style={styles.switchRow}>
+          <Text style={{color: theme.textPrimary, fontWeight: '700'}}>Enable Visual Effects</Text>
+          <Switch
+            value={visualEffects.enabled}
+            onValueChange={v => updateVisualEffects({enabled: v})}
+          />
+        </View>
+        <View style={styles.switchRow}>
+          <Text style={{color: theme.textPrimary, fontWeight: '700'}}>Extract Album Artwork Colors</Text>
+          <Switch
+            value={visualEffects.useArtworkColors}
+            onValueChange={v => updateVisualEffects({useArtworkColors: v})}
+          />
+        </View>
+        <View style={styles.switchRow}>
+          <Text style={{color: theme.textPrimary, fontWeight: '700'}}>AMOLED Optimization</Text>
+          <Switch
+            value={visualEffects.amoledOptimized}
+            onValueChange={v => updateVisualEffects({amoledOptimized: v})}
+          />
+        </View>
+        <View style={styles.switchRow}>
+          <Text style={{color: theme.textPrimary, fontWeight: '700'}}>Performance Mode (Fewer Particles)</Text>
+          <Switch
+            value={visualEffects.performanceMode}
+            onValueChange={v => updateVisualEffects({performanceMode: v})}
+          />
+        </View>
+        <View style={styles.switchRow}>
+          <Text style={{color: theme.textPrimary, fontWeight: '700'}}>
+            Glow Intensity: {Math.round(visualEffects.glowIntensity * 100)}%
+          </Text>
+          <View style={styles.row}>
+            <Pressable
+              onPress={() =>
+                updateVisualEffects({glowIntensity: Math.max(0.1, Number((visualEffects.glowIntensity - 0.15).toFixed(2)))})
+              }
+              style={[styles.stepBtn, {backgroundColor: theme.surfaceElevated}]}>
+              <Text style={{color: theme.textPrimary, fontWeight: '800'}}>-</Text>
+            </Pressable>
+            <Pressable
+              onPress={() =>
+                updateVisualEffects({glowIntensity: Math.min(1, Number((visualEffects.glowIntensity + 0.15).toFixed(2)))})
+              }
+              style={[styles.stepBtn, {backgroundColor: theme.surfaceElevated}]}>
+              <Text style={{color: theme.textPrimary, fontWeight: '800'}}>+</Text>
+            </Pressable>
+          </View>
+        </View>
+      </View>
+
+      <View style={styles.row}>
+        {EFFECTS.map(ef => {
+          const active = visualEffects.effectType === ef.id;
+          return (
+            <Pressable
+              key={ef.id}
+              onPress={() => updateVisualEffects({effectType: ef.id})}
+              style={[
+                styles.chip,
+                {backgroundColor: active ? theme.accent : theme.surface, borderColor: theme.cardBorder},
+              ]}>
+              <Text style={{color: active ? '#FFFFFF' : theme.textPrimary, fontSize: 12, fontWeight: '700'}}>
+                {ef.label}
+              </Text>
+            </Pressable>
+          );
+        })}
       </View>
 
       <Text style={[styles.section, {color: theme.textMuted}]}>LYRICS TYPOGRAPHY</Text>

@@ -1,9 +1,11 @@
 package com.dashlock.native
 
 import android.Manifest
+import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -13,6 +15,7 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.view.WindowManager
 import androidx.core.content.ContextCompat
+import com.dashlock.MainActivity
 import com.facebook.react.bridge.*
 import com.facebook.react.modules.core.DeviceEventManagerModule
 
@@ -22,6 +25,7 @@ class DashLockNativeModule(private val reactContext: ReactApplicationContext) :
     private var chargingReceiver: ChargingReceiver? = null
     private var orientationMonitor: OrientationMonitor? = null
     private val mediaTracker = MediaSessionTracker.getInstance(reactContext)
+    private val audioMonitor = AudioOutputMonitor.getInstance(reactContext)
     private val coordinator = StandByCoordinator.getInstance(reactContext)
 
     override fun getName(): String = "DashLockNative"
@@ -48,6 +52,11 @@ class DashLockNativeModule(private val reactContext: ReactApplicationContext) :
             }
             mediaTracker.startTracking()
 
+            audioMonitor.onAudioOutputChanged = { payload ->
+                emitEvent("AudioOutputChanged", payload.toWritableMap())
+            }
+            audioMonitor.start()
+
             if (chargingReceiver == null) {
                 val receiver = ChargingReceiver { state ->
                     emitEvent("ChargingStateChanged", state.toWritableMap())
@@ -60,6 +69,7 @@ class DashLockNativeModule(private val reactContext: ReactApplicationContext) :
                 val monitor = OrientationMonitor(reactContext) { state ->
                     emitEvent("OrientationChanged", state.toWritableMap())
                 }
+                monitor.stabilityDurationMs = coordinator.stabilityDurationMs
                 monitor.start()
                 orientationMonitor = monitor
             }
@@ -67,6 +77,17 @@ class DashLockNativeModule(private val reactContext: ReactApplicationContext) :
             coordinator.onStandByTrigger = { reason ->
                 val map = Arguments.createMap().apply { putString("reason", reason) }
                 emitEvent("StandByTriggered", map)
+            }
+
+            // Ensure background foreground service is running when enabled
+            if (coordinator.backgroundMonitoringEnabled && !StandByForegroundService.isRunning) {
+                try {
+                    ContextCompat.startForegroundService(
+                        reactContext,
+                        Intent(reactContext, StandByForegroundService::class.java)
+                    )
+                } catch (_: Exception) {
+                }
             }
 
             promise.resolve(true)
@@ -78,13 +99,17 @@ class DashLockNativeModule(private val reactContext: ReactApplicationContext) :
     @ReactMethod
     fun stopMonitoring(promise: Promise) {
         try {
-            mediaTracker.stopTracking()
+            // Only detach UI-bound receivers; keep StandByForegroundService alive if enabled
             chargingReceiver?.let {
                 try { reactContext.unregisterReceiver(it) } catch (_: Exception) {}
             }
             chargingReceiver = null
             orientationMonitor?.stop()
             orientationMonitor = null
+            if (!StandByForegroundService.isRunning) {
+                mediaTracker.stopTracking()
+                audioMonitor.stop()
+            }
             promise.resolve(true)
         } catch (e: Exception) {
             promise.reject("STOP_MONITORING_ERROR", e.message, e)
@@ -99,6 +124,19 @@ class DashLockNativeModule(private val reactContext: ReactApplicationContext) :
     }
 
     @ReactMethod
+    fun getAudioOutput(promise: Promise) {
+        val route = audioMonitor.getCurrentRoute()
+        promise.resolve(route.toWritableMap())
+    }
+
+    @ReactMethod
+    fun getPendingStandByTrigger(promise: Promise) {
+        val reason = MainActivity.pendingTriggerReason
+        MainActivity.pendingTriggerReason = null
+        promise.resolve(reason)
+    }
+
+    @ReactMethod
     fun dispatchMediaAction(action: String, seekPositionMs: Double, promise: Promise) {
         val ok = mediaTracker.dispatchTransportAction(action, seekPositionMs.toLong())
         promise.resolve(ok)
@@ -108,6 +146,7 @@ class DashLockNativeModule(private val reactContext: ReactApplicationContext) :
     fun getSystemStatus(promise: Promise) {
         val charging = ChargingReceiver.readCurrentState(reactContext)
         val orientation = orientationMonitor?.getCurrentState()
+        val audio = audioMonitor.getCurrentRoute()
         val cm = reactContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
         val caps = cm?.getNetworkCapabilities(cm.activeNetwork)
         val isWifi = caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
@@ -116,8 +155,10 @@ class DashLockNativeModule(private val reactContext: ReactApplicationContext) :
         val map = Arguments.createMap().apply {
             putMap("charging", charging.toWritableMap())
             orientation?.let { putMap("orientation", it.toWritableMap()) }
+            putMap("audioOutput", audio.toWritableMap())
             putBoolean("isWifiConnected", isWifi)
             putBoolean("isNetworkConnected", isConnected)
+            putBoolean("isBackgroundServiceRunning", StandByForegroundService.isRunning)
         }
         promise.resolve(map)
     }
@@ -141,6 +182,12 @@ class DashLockNativeModule(private val reactContext: ReactApplicationContext) :
             ) == PackageManager.PERMISSION_GRANTED
         } else true
 
+        val hasBluetoothConnect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            ContextCompat.checkSelfPermission(
+                reactContext, Manifest.permission.BLUETOOTH_CONNECT
+            ) == PackageManager.PERMISSION_GRANTED
+        } else true
+
         val pm = reactContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
         val ignoringBatteryOpt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             pm?.isIgnoringBatteryOptimizations(reactContext.packageName) ?: false
@@ -148,13 +195,20 @@ class DashLockNativeModule(private val reactContext: ReactApplicationContext) :
 
         val canDrawOverlays = Settings.canDrawOverlays(reactContext)
 
+        val nm = reactContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        val canUseFullScreenIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            nm?.canUseFullScreenIntent() ?: false
+        } else true
+
         val map = Arguments.createMap().apply {
             putBoolean("notificationListener", hasNotificationAccess)
             putBoolean("listenerConnected", DashLockNotificationListenerService.isConnected())
             putBoolean("location", hasLocation)
             putBoolean("postNotifications", hasPostNotifications)
+            putBoolean("bluetoothConnect", hasBluetoothConnect)
             putBoolean("batteryOptimizationExempt", ignoringBatteryOpt)
             putBoolean("overlayPermission", canDrawOverlays)
+            putBoolean("fullScreenIntent", canUseFullScreenIntent)
         }
         promise.resolve(map)
     }
@@ -189,15 +243,57 @@ class DashLockNativeModule(private val reactContext: ReactApplicationContext) :
     }
 
     @ReactMethod
-    fun setStandByConfig(enabled: Boolean, activationMode: String, promise: Promise) {
-        coordinator.enabled = enabled
-        coordinator.activationMode = activationMode
+    fun setStandByConfig(
+        enabled: Boolean,
+        activationMode: String,
+        requireLockScreen: Boolean,
+        stabilityDurationMs: Double,
+        backgroundMonitoringEnabled: Boolean,
+        promise: Promise
+    ) {
+        coordinator.saveConfig(
+            enabled = enabled,
+            activationMode = activationMode,
+            requireLockScreen = requireLockScreen,
+            stabilityDurationMs = stabilityDurationMs.toLong(),
+            backgroundMonitoringEnabled = backgroundMonitoringEnabled
+        )
+        orientationMonitor?.stabilityDurationMs = coordinator.stabilityDurationMs
         promise.resolve(true)
     }
 
     @ReactMethod
+    fun setStandByVisible(visible: Boolean, promise: Promise) {
+        coordinator.isStandByVisible = visible
+        promise.resolve(true)
+    }
+
+    @ReactMethod
+    fun markStandByExited(promise: Promise) {
+        coordinator.markStandByExited()
+        promise.resolve(true)
+    }
+
+    @ReactMethod
+    fun setForceLandscape(force: Boolean, promise: Promise) {
+        val activity = reactContext.currentActivity
+        if (activity == null) {
+            promise.resolve(false)
+            return
+        }
+        activity.runOnUiThread {
+            activity.requestedOrientation = if (force) {
+                ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            } else {
+                ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            }
+            promise.resolve(true)
+        }
+    }
+
+    @ReactMethod
     fun setKeepScreenAwake(keepAwake: Boolean, promise: Promise) {
-        val activity = currentActivity
+        val activity = reactContext.currentActivity
         if (activity == null) {
             promise.resolve(false)
             return

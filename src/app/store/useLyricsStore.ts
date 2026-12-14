@@ -50,7 +50,14 @@ export const useLyricsStore = create<LyricsStore>((set, get) => ({
     activeAbortController?.abort();
     activeAbortController = new AbortController();
 
-    set({isLoading: true, error: null, lastTrackSignature: sig});
+    // Clear stale lyrics from the previous track immediately when track changes
+    const isTrackChange = sig !== get().lastTrackSignature;
+    set({
+      isLoading: true,
+      error: null,
+      lastTrackSignature: sig,
+      ...(isTrackChange ? {document: null, syncState: EMPTY_SYNC, fromCache: false} : {}),
+    });
     try {
       const result = await lyricsDiscoveryEngine.discover(
         {title, artist, album, durationMs},

@@ -83,6 +83,17 @@ export const PermissionSetupScreen: React.FC<Props> = ({navigation}) => {
         </View>
       ))}
 
+      <View style={[styles.card, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
+        <Text style={[styles.cardTitle, {color: theme.accent}]}>
+          Samsung One UI Reliability Guide
+        </Text>
+        <Text style={[styles.cardDesc, {color: theme.textSecondary}]}>
+          1. Set Battery usage for DashLock to Unrestricted (Settings → Apps → DashLock → Battery).{'\n'}
+          2. Disable &quot;Put unused apps to sleep&quot; for DashLock in Device Care.{'\n'}
+          3. Grant &quot;Display over other apps&quot; above if you want StandBy to auto-launch when the app is closed.
+        </Text>
+      </View>
+
       <View style={styles.footerRow}>
         <Pressable
           onPress={refresh}

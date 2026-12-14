@@ -11,6 +11,9 @@ data class MusicSessionPayload(
     val artist: String,
     val album: String,
     val artworkUri: String?,
+    val artworkPrimaryColor: String?,
+    val artworkSecondaryColor: String?,
+    val artworkAccentColor: String?,
     val durationMs: Long,
     val positionMs: Long,
     val isPlaying: Boolean,
@@ -31,6 +34,9 @@ data class MusicSessionPayload(
         putString("artist", artist)
         putString("album", album)
         putString("artworkUri", artworkUri)
+        putString("artworkPrimaryColor", artworkPrimaryColor)
+        putString("artworkSecondaryColor", artworkSecondaryColor)
+        putString("artworkAccentColor", artworkAccentColor)
         putDouble("durationMs", durationMs.toDouble())
         putDouble("positionMs", positionMs.toDouble())
         putBoolean("isPlaying", isPlaying)

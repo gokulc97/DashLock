@@ -8,6 +8,7 @@ import {useTheme} from '@/core/theme/ThemeContext';
 import {spacing} from '@/core/theme/tokens';
 import {formatDurationMs} from '@/core/utils/formatTime';
 import {ArtworkCard} from '../components/ArtworkCard';
+import {AudioOutputBadge} from '../components/AudioOutputBadge';
 import {MusicInfoPanel} from '../components/MusicInfoPanel';
 import {PlaybackControls} from '../components/PlaybackControls';
 
@@ -35,7 +36,12 @@ export const FullScreenMusicPlayerScreen: React.FC<Props> = ({navigation}) => {
       </View>
 
       <View style={styles.body}>
-        <ArtworkCard artworkUri={session?.artworkUri ?? null} size={200} title={session?.title} />
+        <ArtworkCard
+          artworkUri={session?.artworkUri ?? null}
+          size={200}
+          title={session?.title}
+          glowColor={session?.isPlaying ? session.artworkAccentColor : null}
+        />
         <View style={styles.rightCol}>
           <Text style={[styles.appName, {color: session?.brandColor ?? theme.accent}]}>
             {session ? session.displayAppName.toUpperCase() : 'NO ACTIVE SESSION'}
@@ -46,6 +52,7 @@ export const FullScreenMusicPlayerScreen: React.FC<Props> = ({navigation}) => {
           <Text style={[styles.artist, {color: theme.textSecondary}]} numberOfLines={1}>
             {session?.artist || 'Waiting for MediaSession…'}
           </Text>
+          <AudioOutputBadge />
 
           <View style={styles.progressWrap}>
             <View style={[styles.track, {backgroundColor: theme.surfaceElevated}]}>

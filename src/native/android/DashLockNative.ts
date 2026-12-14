@@ -3,6 +3,7 @@ import {MockDashLockNativeBridge} from './mockNativeBridge';
 import {
   DashLockNativeInterface,
   MediaTransportAction,
+  NativeAudioOutput,
   NativeChargingState,
   NativeMusicSession,
   NativeOrientationState,
@@ -27,6 +28,7 @@ export const DashLockNative: DashLockNativeInterface & {
   onMusicSessionChanged(cb: (session: NativeMusicSession | null) => void): () => void;
   onChargingStateChanged(cb: (state: NativeChargingState) => void): () => void;
   onOrientationChanged(cb: (state: NativeOrientationState) => void): () => void;
+  onAudioOutputChanged(cb: (output: NativeAudioOutput) => void): () => void;
   onStandByTriggered(cb: (payload: {reason: string}) => void): () => void;
 } = {
   isNativeAvailable,
@@ -41,6 +43,14 @@ export const DashLockNative: DashLockNativeInterface & {
     isNativeAvailable && nativeModule
       ? nativeModule.getCurrentMusicSession()
       : mockBridge.getCurrentMusicSession(),
+
+  getAudioOutput: () =>
+    isNativeAvailable && nativeModule ? nativeModule.getAudioOutput() : mockBridge.getAudioOutput(),
+
+  getPendingStandByTrigger: () =>
+    isNativeAvailable && nativeModule
+      ? nativeModule.getPendingStandByTrigger()
+      : mockBridge.getPendingStandByTrigger(),
 
   dispatchMediaAction: (action: MediaTransportAction, seekPositionMs = 0) =>
     isNativeAvailable && nativeModule
@@ -70,20 +80,47 @@ export const DashLockNative: DashLockNativeInterface & {
       ? nativeModule.openOverlaySettings()
       : mockBridge.openOverlaySettings(),
 
-  setStandByConfig: (enabled: boolean, activationMode: string) =>
+  setStandByConfig: (
+    enabled: boolean,
+    activationMode: string,
+    requireLockScreen: boolean,
+    stabilityDurationMs: number,
+    backgroundMonitoringEnabled: boolean,
+  ) =>
     isNativeAvailable && nativeModule
-      ? nativeModule.setStandByConfig(enabled, activationMode)
-      : mockBridge.setStandByConfig(enabled, activationMode),
+      ? nativeModule.setStandByConfig(
+          enabled,
+          activationMode,
+          requireLockScreen,
+          stabilityDurationMs,
+          backgroundMonitoringEnabled,
+        )
+      : mockBridge.setStandByConfig(),
+
+  setStandByVisible: (visible: boolean) =>
+    isNativeAvailable && nativeModule
+      ? nativeModule.setStandByVisible(visible)
+      : mockBridge.setStandByVisible(),
+
+  markStandByExited: () =>
+    isNativeAvailable && nativeModule
+      ? nativeModule.markStandByExited()
+      : mockBridge.markStandByExited(),
+
+  setForceLandscape: (force: boolean) =>
+    isNativeAvailable && nativeModule
+      ? nativeModule.setForceLandscape(force)
+      : mockBridge.setForceLandscape(),
 
   setKeepScreenAwake: (keepAwake: boolean) =>
     isNativeAvailable && nativeModule
       ? nativeModule.setKeepScreenAwake(keepAwake)
-      : mockBridge.setKeepScreenAwake(keepAwake),
+      : mockBridge.setKeepScreenAwake(),
 
   setForegroundServiceEnabled: (enabled: boolean) =>
     isNativeAvailable && nativeModule
       ? nativeModule.setForegroundServiceEnabled(enabled)
-      : mockBridge.setForegroundServiceEnabled(enabled),
+      : mockBridge.setForegroundServiceEnabled(),
 
   onMusicSessionChanged(cb) {
     if (emitter) {
@@ -107,6 +144,14 @@ export const DashLockNative: DashLockNativeInterface & {
       return () => sub.remove();
     }
     return mockBridge.onOrientationChanged(cb);
+  },
+
+  onAudioOutputChanged(cb) {
+    if (emitter) {
+      const sub = emitter.addListener('AudioOutputChanged', cb);
+      return () => sub.remove();
+    }
+    return mockBridge.onAudioOutputChanged(cb);
   },
 
   onStandByTriggered(cb) {

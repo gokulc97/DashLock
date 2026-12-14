@@ -1,6 +1,7 @@
 import {
   DashLockNativeInterface,
   MediaTransportAction,
+  NativeAudioOutput,
   NativeChargingState,
   NativeMusicSession,
   NativeOrientationState,
@@ -10,14 +11,11 @@ import {
 
 type Listener<T> = (payload: T) => void;
 
-/**
- * Mock Native Bridge for unit/integration tests and non-Android development
- * when Spotify / Apple Music / Android MediaSessionManager are unavailable.
- */
 export class MockDashLockNativeBridge implements DashLockNativeInterface {
   private sessionListeners = new Set<Listener<NativeMusicSession | null>>();
   private chargingListeners = new Set<Listener<NativeChargingState>>();
   private orientationListeners = new Set<Listener<NativeOrientationState>>();
+  private audioOutputListeners = new Set<Listener<NativeAudioOutput>>();
   private standByListeners = new Set<Listener<{reason: string}>>();
 
   private currentSession: NativeMusicSession | null = null;
@@ -30,16 +28,25 @@ export class MockDashLockNativeBridge implements DashLockNativeInterface {
   };
   private orientationState: NativeOrientationState = {
     orientation: 'portrait',
+    physicalState: 'portrait',
     rotationDegrees: 0,
     isFlat: false,
+    isStable: true,
+  };
+  private audioOutputState: NativeAudioOutput = {
+    category: 'phone_speaker',
+    deviceName: 'Phone Speaker',
+    isExternal: false,
   };
   private permissionStatus: NativePermissionStatus = {
     notificationListener: false,
     listenerConnected: false,
     location: false,
     postNotifications: true,
+    bluetoothConnect: true,
     batteryOptimizationExempt: false,
     overlayPermission: false,
+    fullScreenIntent: true,
   };
 
   async startMonitoring(): Promise<boolean> {
@@ -52,6 +59,14 @@ export class MockDashLockNativeBridge implements DashLockNativeInterface {
 
   async getCurrentMusicSession(): Promise<NativeMusicSession | null> {
     return this.currentSession;
+  }
+
+  async getAudioOutput(): Promise<NativeAudioOutput> {
+    return this.audioOutputState;
+  }
+
+  async getPendingStandByTrigger(): Promise<string | null> {
+    return null;
   }
 
   async dispatchMediaAction(
@@ -97,8 +112,10 @@ export class MockDashLockNativeBridge implements DashLockNativeInterface {
     return {
       charging: this.chargingState,
       orientation: this.orientationState,
+      audioOutput: this.audioOutputState,
       isWifiConnected: true,
       isNetworkConnected: true,
+      isBackgroundServiceRunning: true,
     };
   }
 
@@ -118,19 +135,30 @@ export class MockDashLockNativeBridge implements DashLockNativeInterface {
     return true;
   }
 
-  async setStandByConfig(_enabled: boolean, _activationMode: string): Promise<boolean> {
+  async setStandByConfig(): Promise<boolean> {
     return true;
   }
 
-  async setKeepScreenAwake(_keepAwake: boolean): Promise<boolean> {
+  async setStandByVisible(): Promise<boolean> {
     return true;
   }
 
-  async setForegroundServiceEnabled(_enabled: boolean): Promise<boolean> {
+  async markStandByExited(): Promise<boolean> {
     return true;
   }
 
-  // Test helpers
+  async setForceLandscape(): Promise<boolean> {
+    return true;
+  }
+
+  async setKeepScreenAwake(): Promise<boolean> {
+    return true;
+  }
+
+  async setForegroundServiceEnabled(): Promise<boolean> {
+    return true;
+  }
+
   emitMusicSession(session: NativeMusicSession | null): void {
     this.currentSession = session;
     this.sessionListeners.forEach(fn => fn(session));
@@ -144,6 +172,11 @@ export class MockDashLockNativeBridge implements DashLockNativeInterface {
   emitOrientationState(state: NativeOrientationState): void {
     this.orientationState = state;
     this.orientationListeners.forEach(fn => fn(state));
+  }
+
+  emitAudioOutput(output: NativeAudioOutput): void {
+    this.audioOutputState = output;
+    this.audioOutputListeners.forEach(fn => fn(output));
   }
 
   emitStandByTrigger(reason: string): void {
@@ -167,6 +200,11 @@ export class MockDashLockNativeBridge implements DashLockNativeInterface {
   onOrientationChanged(cb: Listener<NativeOrientationState>): () => void {
     this.orientationListeners.add(cb);
     return () => this.orientationListeners.delete(cb);
+  }
+
+  onAudioOutputChanged(cb: Listener<NativeAudioOutput>): () => void {
+    this.audioOutputListeners.add(cb);
+    return () => this.audioOutputListeners.delete(cb);
   }
 
   onStandByTriggered(cb: Listener<{reason: string}>): () => void {

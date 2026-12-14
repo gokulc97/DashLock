@@ -8,18 +8,36 @@ import {
   OnMusicStopBehavior,
   StandByActivationMode,
   ThemeMode,
+  VisualEffectsSettings,
   WidgetConfig,
 } from '@/core/types';
 import {DashLockNative} from '@/native/android/DashLockNative';
 import {readJsonStorage, writeJsonStorage} from '@/services/storage/mmkvStorage';
 import {create} from 'zustand';
 
-const STORAGE_KEY = 'dashlock.settings.v1';
+const STORAGE_KEY = 'dashlock.settings.v2';
+
+export const DEFAULT_VISUAL_EFFECTS: VisualEffectsSettings = {
+  enabled: true,
+  effectType: 'aurora',
+  glowIntensity: 0.75,
+  backgroundBlur: 0.7,
+  particleDensity: 0.6,
+  animationSpeed: 1.0,
+  colorIntensity: 0.8,
+  useArtworkColors: true,
+  dynamicAccentColor: true,
+  backgroundOpacity: 0.65,
+  amoledOptimized: true,
+  performanceMode: false,
+};
 
 interface PersistedSettings {
   onboardingCompleted: boolean;
   standByEnabled: boolean;
   activationMode: StandByActivationMode;
+  requireLockScreen: boolean;
+  stabilityDurationMs: number;
   onMusicStopBehavior: OnMusicStopBehavior;
   keepScreenAwake: boolean;
   burnInProtection: boolean;
@@ -27,6 +45,11 @@ interface PersistedSettings {
   showSeconds: boolean;
   use24Hour: boolean;
   foregroundServiceEnabled: boolean;
+  autoLyricsSearch: boolean;
+  lyricsSyncOffsetMs: number;
+  showAudioOutputIndicator: boolean;
+  lowPowerMode: boolean;
+  disableEffectsOnBatterySaver: boolean;
   themeMode: ThemeMode;
   accentColor: string;
   activeProfileId: string;
@@ -35,6 +58,7 @@ interface PersistedSettings {
   lyricsPresentation: LyricsPresentationStyle;
   clockStyle: ClockFaceStyle;
   layoutMode: DashboardLayoutMode;
+  visualEffects: VisualEffectsSettings;
   weatherCity: string;
   weatherUseGps: boolean;
   weatherUnit: 'C' | 'F';
@@ -47,13 +71,20 @@ const initialPersisted: PersistedSettings = readJsonStorage<PersistedSettings>(S
   onboardingCompleted: false,
   standByEnabled: true,
   activationMode: 'charging_and_landscape',
+  requireLockScreen: false,
+  stabilityDurationMs: 1500,
   onMusicStopBehavior: 'return_to_clock',
   keepScreenAwake: true,
   burnInProtection: true,
   landscapeOnly: false,
   showSeconds: false,
   use24Hour: false,
-  foregroundServiceEnabled: false,
+  foregroundServiceEnabled: true,
+  autoLyricsSearch: true,
+  lyricsSyncOffsetMs: 0,
+  showAudioOutputIndicator: true,
+  lowPowerMode: false,
+  disableEffectsOnBatterySaver: true,
   themeMode: 'amoled',
   accentColor: '#FF5E7E',
   activeProfileId: DEFAULT_PROFILES[0]!.id,
@@ -62,6 +93,7 @@ const initialPersisted: PersistedSettings = readJsonStorage<PersistedSettings>(S
   lyricsPresentation: 'apple_music',
   clockStyle: 'minimal',
   layoutMode: 'music_clock',
+  visualEffects: DEFAULT_VISUAL_EFFECTS,
   weatherCity: 'San Francisco',
   weatherUseGps: false,
   weatherUnit: 'C',
@@ -73,6 +105,7 @@ const initialPersisted: PersistedSettings = readJsonStorage<PersistedSettings>(S
 interface SettingsStore extends PersistedSettings {
   updateSettings(patch: Partial<PersistedSettings>): void;
   updateLyricsStyle(patch: Partial<LyricsStyleSettings>): void;
+  updateVisualEffects(patch: Partial<VisualEffectsSettings>): void;
   selectProfile(profileId: string): void;
   updateActiveWidgets(widgets: WidgetConfig[]): void;
   saveCurrentAsProfile(name: string): void;
@@ -89,8 +122,20 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
     set(state => {
       const next = {...state, ...patch};
       persist(extractPersisted(next));
-      if (patch.standByEnabled !== undefined || patch.activationMode !== undefined) {
-        DashLockNative.setStandByConfig(next.standByEnabled, next.activationMode).catch(() => {});
+      if (
+        patch.standByEnabled !== undefined ||
+        patch.activationMode !== undefined ||
+        patch.requireLockScreen !== undefined ||
+        patch.stabilityDurationMs !== undefined ||
+        patch.foregroundServiceEnabled !== undefined
+      ) {
+        DashLockNative.setStandByConfig(
+          next.standByEnabled,
+          next.activationMode,
+          next.requireLockScreen,
+          next.stabilityDurationMs,
+          next.foregroundServiceEnabled,
+        ).catch(() => {});
       }
       if (patch.foregroundServiceEnabled !== undefined) {
         DashLockNative.setForegroundServiceEnabled(next.foregroundServiceEnabled).catch(() => {});
@@ -105,6 +150,15 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
       const next = {...state, lyricsStyle};
       persist(extractPersisted(next));
       return {lyricsStyle};
+    });
+  },
+
+  updateVisualEffects: patch => {
+    set(state => {
+      const visualEffects = {...state.visualEffects, ...patch};
+      const next = {...state, visualEffects};
+      persist(extractPersisted(next));
+      return {visualEffects};
     });
   },
 
@@ -163,6 +217,8 @@ function extractPersisted(s: SettingsStore): PersistedSettings {
     onboardingCompleted: s.onboardingCompleted,
     standByEnabled: s.standByEnabled,
     activationMode: s.activationMode,
+    requireLockScreen: s.requireLockScreen,
+    stabilityDurationMs: s.stabilityDurationMs,
     onMusicStopBehavior: s.onMusicStopBehavior,
     keepScreenAwake: s.keepScreenAwake,
     burnInProtection: s.burnInProtection,
@@ -170,6 +226,11 @@ function extractPersisted(s: SettingsStore): PersistedSettings {
     showSeconds: s.showSeconds,
     use24Hour: s.use24Hour,
     foregroundServiceEnabled: s.foregroundServiceEnabled,
+    autoLyricsSearch: s.autoLyricsSearch,
+    lyricsSyncOffsetMs: s.lyricsSyncOffsetMs,
+    showAudioOutputIndicator: s.showAudioOutputIndicator,
+    lowPowerMode: s.lowPowerMode,
+    disableEffectsOnBatterySaver: s.disableEffectsOnBatterySaver,
     themeMode: s.themeMode,
     accentColor: s.accentColor,
     activeProfileId: s.activeProfileId,
@@ -178,6 +239,7 @@ function extractPersisted(s: SettingsStore): PersistedSettings {
     lyricsPresentation: s.lyricsPresentation,
     clockStyle: s.clockStyle,
     layoutMode: s.layoutMode,
+    visualEffects: s.visualEffects,
     weatherCity: s.weatherCity,
     weatherUseGps: s.weatherUseGps,
     weatherUnit: s.weatherUnit,

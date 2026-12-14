@@ -33,6 +33,7 @@ export interface LyricsDocument {
   durationMs: number;
   provider: string;
   syncLevel: SyncLevel;
+  timingSource?: 'original' | 'aligned' | 'estimated';
   language: string;
   confidence: number;
   plainLyrics: string;

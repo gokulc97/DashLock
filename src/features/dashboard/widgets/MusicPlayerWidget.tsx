@@ -5,6 +5,7 @@ import {useTheme} from '@/core/theme/ThemeContext';
 import {radii, spacing} from '@/core/theme/tokens';
 import {formatDurationMs} from '@/core/utils/formatTime';
 import {ArtworkCard} from '@/features/music/components/ArtworkCard';
+import {AudioOutputBadge} from '@/features/music/components/AudioOutputBadge';
 import {PlaybackControls} from '@/features/music/components/PlaybackControls';
 
 interface MusicPlayerWidgetProps {
@@ -47,7 +48,12 @@ export const MusicPlayerWidget: React.FC<MusicPlayerWidgetProps> = ({
       ) : (
         <>
           <View style={styles.topRow}>
-            <ArtworkCard artworkUri={session.artworkUri} size={86} title={session.title} />
+            <ArtworkCard
+              artworkUri={session.artworkUri}
+              size={86}
+              title={session.title}
+              glowColor={session.isPlaying ? session.artworkAccentColor : null}
+            />
             <View style={styles.meta}>
               <Text style={[styles.appBadge, {color: session.brandColor}]} numberOfLines={1}>
                 {session.displayAppName.toUpperCase()}
@@ -58,6 +64,7 @@ export const MusicPlayerWidget: React.FC<MusicPlayerWidgetProps> = ({
               <Text style={[styles.artist, {color: theme.textSecondary}]} numberOfLines={1}>
                 {session.artist}
               </Text>
+              <AudioOutputBadge />
             </View>
           </View>
 

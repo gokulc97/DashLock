@@ -8,6 +8,9 @@ export interface NativeMusicSession {
   artist: string;
   album: string;
   artworkUri: string | null;
+  artworkPrimaryColor?: string | null;
+  artworkSecondaryColor?: string | null;
+  artworkAccentColor?: string | null;
   durationMs: number;
   positionMs: number;
   isPlaying: boolean;
@@ -29,17 +32,44 @@ export interface NativeChargingState {
   isBatterySaverOn: boolean;
 }
 
+export type PhysicalOrientationState =
+  | 'portrait'
+  | 'landscape_left'
+  | 'landscape_right'
+  | 'face_up'
+  | 'face_down'
+  | 'unknown';
+
 export interface NativeOrientationState {
   orientation: 'landscape' | 'portrait';
+  physicalState: PhysicalOrientationState;
   rotationDegrees: number;
   isFlat: boolean;
+  isStable: boolean;
+}
+
+export type AudioOutputCategory =
+  | 'phone_speaker'
+  | 'wired_headphones'
+  | 'bluetooth_headphones'
+  | 'bluetooth_speaker'
+  | 'usb_dac'
+  | 'external'
+  | 'unavailable';
+
+export interface NativeAudioOutput {
+  category: AudioOutputCategory;
+  deviceName: string;
+  isExternal: boolean;
 }
 
 export interface NativeSystemStatus {
   charging: NativeChargingState;
   orientation?: NativeOrientationState;
+  audioOutput?: NativeAudioOutput;
   isWifiConnected: boolean;
   isNetworkConnected: boolean;
+  isBackgroundServiceRunning?: boolean;
 }
 
 export interface NativePermissionStatus {
@@ -47,8 +77,10 @@ export interface NativePermissionStatus {
   listenerConnected: boolean;
   location: boolean;
   postNotifications: boolean;
+  bluetoothConnect: boolean;
   batteryOptimizationExempt: boolean;
   overlayPermission: boolean;
+  fullScreenIntent: boolean;
 }
 
 export type MediaTransportAction =
@@ -64,13 +96,24 @@ export interface DashLockNativeInterface {
   startMonitoring(): Promise<boolean>;
   stopMonitoring(): Promise<boolean>;
   getCurrentMusicSession(): Promise<NativeMusicSession | null>;
+  getAudioOutput(): Promise<NativeAudioOutput>;
+  getPendingStandByTrigger(): Promise<string | null>;
   dispatchMediaAction(action: MediaTransportAction, seekPositionMs?: number): Promise<boolean>;
   getSystemStatus(): Promise<NativeSystemStatus>;
   getPermissionStatus(): Promise<NativePermissionStatus>;
   openNotificationListenerSettings(): Promise<boolean>;
   openBatteryOptimizationSettings(): Promise<boolean>;
   openOverlaySettings(): Promise<boolean>;
-  setStandByConfig(enabled: boolean, activationMode: string): Promise<boolean>;
+  setStandByConfig(
+    enabled: boolean,
+    activationMode: string,
+    requireLockScreen: boolean,
+    stabilityDurationMs: number,
+    backgroundMonitoringEnabled: boolean,
+  ): Promise<boolean>;
+  setStandByVisible(visible: boolean): Promise<boolean>;
+  markStandByExited(): Promise<boolean>;
+  setForceLandscape(force: boolean): Promise<boolean>;
   setKeepScreenAwake(keepAwake: boolean): Promise<boolean>;
   setForegroundServiceEnabled(enabled: boolean): Promise<boolean>;
 }

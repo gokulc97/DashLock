@@ -64,10 +64,38 @@ export interface LyricsStyleSettings {
   fontFamily: 'system' | 'serif' | 'mono';
   activeSyllableColor: string;
   activeWordColor: string;
+  completedSyllableColor: string;
   inactiveOpacity: number;
   textAlign: 'left' | 'center' | 'right';
   showTranslation: boolean;
   showRomanized: boolean;
   scrollSpeedMs: number;
   backgroundOpacity: number;
+}
+
+export type VisualEffectType =
+  | 'floating_particles'
+  | 'gradient_waves'
+  | 'gradient_blobs'
+  | 'aurora'
+  | 'music_reactive_glow'
+  | 'soft_pulses'
+  | 'dynamic_album_bg'
+  | 'dust_particles'
+  | 'minimal_ambient'
+  | 'none';
+
+export interface VisualEffectsSettings {
+  enabled: boolean;
+  effectType: VisualEffectType;
+  glowIntensity: number; // 0..1
+  backgroundBlur: number; // 0..1
+  particleDensity: number; // 0.2..1
+  animationSpeed: number; // 0.5..2
+  colorIntensity: number; // 0..1
+  useArtworkColors: boolean;
+  dynamicAccentColor: boolean;
+  backgroundOpacity: number; // 0..1
+  amoledOptimized: boolean;
+  performanceMode: boolean;
 }

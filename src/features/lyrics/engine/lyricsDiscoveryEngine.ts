@@ -20,6 +20,8 @@ const SYNC_PRIORITY: Record<SyncLevel, number> = {
   plain: 1,
 };
 
+const PROVIDER_TIMEOUT_MS = 6000;
+
 export interface DiscoveryResult {
   document: LyricsDocument | null;
   fromCache: boolean;
@@ -59,29 +61,30 @@ export class LyricsDiscoveryEngine {
       }
     }
 
+    if (options.signal?.aborted) {
+      return {document: null, fromCache: false, candidatesChecked: 0};
+    }
+
     const providers = this.getProviders();
     const acceptedDocs: LyricsDocument[] = [];
     let candidatesChecked = 0;
 
-    for (const provider of providers) {
-      try {
-        const candidates = await provider.search(query, options.signal);
-        for (const candidate of candidates) {
-          candidatesChecked++;
-          const match = scoreLyricsCandidate(query, candidate);
-          if (!match.accepted) continue;
+    // Query all configured providers in parallel with per-provider timeout
+    const results = await Promise.allSettled(
+      providers.map(provider => this.searchWithTimeout(provider, query, options.signal)),
+    );
 
-          const doc = this.materializeDocument(candidate, match.score, query.durationMs ?? 0);
-          acceptedDocs.push(doc);
+    if (options.signal?.aborted) {
+      return {document: null, fromCache: false, candidatesChecked: 0};
+    }
 
-          // Early exit if we already found a high-confidence syllable or word synced match
-          if (doc.syncLevel === 'syllable' && doc.confidence >= 0.88) {
-            lyricsCacheRepository.save(doc);
-            return {document: doc, fromCache: false, candidatesChecked};
-          }
-        }
-      } catch {
-        // Continue to next provider on network or timeout error
+    for (const res of results) {
+      if (res.status !== 'fulfilled') continue;
+      for (const candidate of res.value) {
+        candidatesChecked++;
+        const match = scoreLyricsCandidate(query, candidate);
+        if (!match.accepted) continue;
+        acceptedDocs.push(this.materializeDocument(candidate, match.score, query.durationMs ?? 0));
       }
     }
 
@@ -101,6 +104,24 @@ export class LyricsDiscoveryEngine {
     return {document: best, fromCache: false, candidatesChecked};
   }
 
+  private async searchWithTimeout(
+    provider: ILyricsProvider,
+    query: LyricsSearchQuery,
+    parentSignal?: AbortSignal,
+  ): Promise<LyricsProviderCandidate[]> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), PROVIDER_TIMEOUT_MS);
+    const onParentAbort = () => controller.abort();
+    parentSignal?.addEventListener('abort', onParentAbort, {once: true});
+
+    try {
+      return await provider.search(query, controller.signal);
+    } finally {
+      clearTimeout(timer);
+      parentSignal?.removeEventListener('abort', onParentAbort);
+    }
+  }
+
   private materializeDocument(
     candidate: LyricsProviderCandidate,
     confidence: number,
@@ -117,6 +138,7 @@ export class LyricsDiscoveryEngine {
         durationMs: candidate.durationMs || fallbackDurationMs,
         provider: candidate.provider,
         syncLevel: 'syllable',
+        timingSource: 'original',
         language,
         confidence,
         plainLyrics: candidate.plainLyrics || candidate.syllableLines.map(l => l.text).join('\n'),
@@ -136,6 +158,7 @@ export class LyricsDiscoveryEngine {
         durationMs: candidate.durationMs || fallbackDurationMs,
         provider: candidate.provider,
         syncLevel: parsed.syncLevel,
+        timingSource: 'original',
         language,
         confidence,
         plainLyrics: candidate.plainLyrics || parsed.plainLyrics,
@@ -155,6 +178,7 @@ export class LyricsDiscoveryEngine {
       durationMs: candidate.durationMs || fallbackDurationMs,
       provider: candidate.provider,
       syncLevel: 'plain',
+      timingSource: 'original',
       language,
       confidence,
       plainLyrics: plainText,
