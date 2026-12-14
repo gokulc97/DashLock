@@ -3,7 +3,7 @@ package com.dashlock.native
 import android.Manifest
 import android.bluetooth.BluetoothA2dp
 import android.bluetooth.BluetoothAdapter
-import android.bluetooth.BluetoothCodecConfig
+import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
 import android.content.Context
@@ -255,20 +255,30 @@ class AudioOutputMonitor private constructor(private val context: Context) {
                 val connected = a2dp?.connectedDevices ?: emptyList()
                 val target = connected.firstOrNull { it.name == name } ?: connected.firstOrNull()
                 if (a2dp != null && target != null) {
-                    @Suppress("DEPRECATION")
-                    val status = a2dp.getCodecStatus(target)
-                    val cfg: BluetoothCodecConfig? = status?.codecConfig
+                    val getCodecStatusMethod = BluetoothA2dp::class.java.getMethod(
+                        "getCodecStatus",
+                        BluetoothDevice::class.java
+                    )
+                    val status = getCodecStatusMethod.invoke(a2dp, target)
+                    val getCodecConfigMethod = status?.javaClass?.getMethod("getCodecConfig")
+                    val cfg = getCodecConfigMethod?.invoke(status)
                     if (cfg != null) {
-                        codecName = mapCodecType(cfg.codecType)
-                        codecSr = mapSampleRate(cfg.sampleRate)
-                        codecBits = mapBitsPerSample(cfg.bitsPerSample)
-                        codecChannels = if (cfg.channelMode == BluetoothCodecConfig.CHANNEL_MODE_MONO) "Mono" else "Stereo"
+                        val codecType = cfg.javaClass.getMethod("getCodecType").invoke(cfg) as? Int ?: -1
+                        val sr = cfg.javaClass.getMethod("getSampleRate").invoke(cfg) as? Int ?: 0
+                        val bits = cfg.javaClass.getMethod("getBitsPerSample").invoke(cfg) as? Int ?: 0
+                        val ch = cfg.javaClass.getMethod("getChannelMode").invoke(cfg) as? Int ?: 0
+
+                        codecName = mapCodecType(codecType)
+                        codecSr = mapSampleRate(sr)
+                        codecBits = mapBitsPerSample(bits)
+                        codecChannels = if (ch == 1) "Mono" else "Stereo"
                         codecLabel = "Negotiated"
                     }
                 }
             } catch (_: SecurityException) {
                 codecLabel = "Permission required"
             } catch (_: Exception) {
+                codecLabel = "Unavailable (OS restricted)"
             }
         } else if (!hasBtPerm) {
             codecLabel = "Permission required"
@@ -290,31 +300,31 @@ class AudioOutputMonitor private constructor(private val context: Context) {
         )
     }
 
-    private fun mapCodecType(type: Int): String {
-        return when (type) {
-            BluetoothCodecConfig.SOURCE_CODEC_TYPE_SBC -> "SBC"
-            BluetoothCodecConfig.SOURCE_CODEC_TYPE_AAC -> "AAC"
-            BluetoothCodecConfig.SOURCE_CODEC_TYPE_APTX -> "aptX"
-            BluetoothCodecConfig.SOURCE_CODEC_TYPE_APTX_HD -> "aptX HD"
-            BluetoothCodecConfig.SOURCE_CODEC_TYPE_LDAC -> "LDAC"
-            else -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && type == 5) "LC3" else "Bluetooth Codec"
-        }
+    private fun mapCodecType(type: Int): String = when (type) {
+        0 -> "SBC"
+        1 -> "AAC"
+        2 -> "aptX"
+        3 -> "aptX HD"
+        4 -> "LDAC"
+        5 -> "LC3"
+        6 -> "Opus"
+        else -> "Bluetooth Codec"
     }
 
     private fun mapSampleRate(sr: Int): Int? = when (sr) {
-        BluetoothCodecConfig.SAMPLE_RATE_44100 -> 44100
-        BluetoothCodecConfig.SAMPLE_RATE_48000 -> 48000
-        BluetoothCodecConfig.SAMPLE_RATE_88200 -> 88200
-        BluetoothCodecConfig.SAMPLE_RATE_96000 -> 96000
-        BluetoothCodecConfig.SAMPLE_RATE_176400 -> 176400
-        BluetoothCodecConfig.SAMPLE_RATE_192000 -> 192000
+        1 -> 44100
+        2 -> 48000
+        4 -> 88200
+        8 -> 96000
+        16 -> 176400
+        32 -> 192000
         else -> null
     }
 
     private fun mapBitsPerSample(bits: Int): Int? = when (bits) {
-        BluetoothCodecConfig.BITS_PER_SAMPLE_16 -> 16
-        BluetoothCodecConfig.BITS_PER_SAMPLE_24 -> 24
-        BluetoothCodecConfig.BITS_PER_SAMPLE_32 -> 32
+        1 -> 16
+        2 -> 24
+        4 -> 32
         else -> null
     }
 
