@@ -8,11 +8,13 @@ import {syncProviderCredentialsFromSettings} from '../services/musicSessionServi
 
 export const MusicSourcesScreen: React.FC = () => {
   const theme = useTheme();
+  const liriqoEndpointStored = useSettingsStore(s => s.liriqoEndpoint);
   const customEndpoint = useSettingsStore(s => s.customLyricsEndpoint);
   const customKey = useSettingsStore(s => s.customLyricsApiKey);
   const geniusToken = useSettingsStore(s => s.geniusApiToken);
   const updateSettings = useSettingsStore(s => s.updateSettings);
 
+  const [liriqoUrl, setLiriqoUrl] = useState(liriqoEndpointStored);
   const [endpoint, setEndpoint] = useState(customEndpoint);
   const [apiKey, setApiKey] = useState(customKey);
   const [genius, setGenius] = useState(geniusToken);
@@ -20,6 +22,7 @@ export const MusicSourcesScreen: React.FC = () => {
 
   const handleSave = () => {
     updateSettings({
+      liriqoEndpoint: liriqoUrl.trim(),
       customLyricsEndpoint: endpoint.trim(),
       customLyricsApiKey: apiKey.trim(),
       geniusApiToken: genius.trim(),
@@ -49,9 +52,18 @@ export const MusicSourcesScreen: React.FC = () => {
 
       <Text style={[styles.section, {color: theme.textMuted}]}>EXTERNAL LYRICS PROVIDERS</Text>
       <Text style={{color: theme.textSecondary, fontSize: 13}}>
-        LRCLIB is enabled automatically with no API key required. Configure optional licensed or
-        self-hosted WhisperX/syllable alignment endpoints below.
+        LRCLIB, NetEase (YRC/LRC), and Lyrics.ovh are enabled automatically. Configure a
+        self-hosted LiriQo instance (for native syllable/TTML lyrics) or custom WhisperX/ELYSY
+        alignment server below.
       </Text>
+
+      <TextInput
+        value={liriqoUrl}
+        onChangeText={setLiriqoUrl}
+        placeholder="Self-Hosted LiriQo URL (https://your-liriqo-server)"
+        placeholderTextColor={theme.textMuted}
+        style={[styles.input, {backgroundColor: theme.surface, color: theme.textPrimary, borderColor: theme.cardBorder}]}
+      />
 
       <TextInput
         value={endpoint}

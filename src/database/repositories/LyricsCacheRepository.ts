@@ -59,7 +59,8 @@ export class LyricsCacheRepository {
 
     // Prefer higher syncLevel if confidence is high
     const syncRank: Record<SyncLevel, number> = {
-      syllable: 4,
+      syllable: 5,
+      character: 4,
       word: 3,
       line: 2,
       plain: 1,

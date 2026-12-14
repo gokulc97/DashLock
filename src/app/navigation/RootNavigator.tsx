@@ -6,6 +6,7 @@ import {ThemeStudioScreen} from '@/features/customization/screens/ThemeStudioScr
 import {DashboardLayoutEditorScreen} from '@/features/dashboard/editor/DashboardLayoutEditorScreen';
 import {WidgetCustomizationScreen} from '@/features/dashboard/editor/WidgetCustomizationScreen';
 import {FullScreenLyricsScreen} from '@/features/lyrics/screens/FullScreenLyricsScreen';
+import {LyricsAnimationStudioScreen} from '@/features/lyrics/screens/LyricsAnimationStudioScreen';
 import {LyricsDetailsScreen} from '@/features/lyrics/screens/LyricsDetailsScreen';
 import {LyricsSearchScreen} from '@/features/lyrics/screens/LyricsSearchScreen';
 import {FullScreenMusicPlayerScreen} from '@/features/music/screens/FullScreenMusicPlayerScreen';
@@ -56,6 +57,7 @@ export const RootNavigator: React.FC = () => {
         <Stack.Screen name="FullScreenLyrics" component={FullScreenLyricsScreen} />
         <Stack.Screen name="LyricsSearch" component={LyricsSearchScreen} />
         <Stack.Screen name="LyricsDetails" component={LyricsDetailsScreen} />
+        <Stack.Screen name="LyricsAnimationStudio" component={LyricsAnimationStudioScreen} />
         <Stack.Screen name="WidgetCustomization" component={WidgetCustomizationScreen} />
         <Stack.Screen name="DashboardLayoutEditor" component={DashboardLayoutEditorScreen} />
         <Stack.Screen name="ThemeStudio" component={ThemeStudioScreen} />

@@ -5,6 +5,7 @@ import {useSettingsStore} from '@/app/store/useSettingsStore';
 import {useStandByStore} from '@/app/store/useStandByStore';
 import {useSystemStore} from '@/app/store/useSystemStore';
 import {useWeatherStore} from '@/app/store/useWeatherStore';
+import {lyricsPlaybackSynchronizer} from '@/features/lyrics/synchronization/lyricsPlaybackSynchronizer';
 import {initializeMusicSessionBridge} from '@/features/music/services/musicSessionService';
 import {DashLockNative} from '@/native/android/DashLockNative';
 
@@ -120,11 +121,19 @@ export function useStandByLifecycle(): void {
       if (music.session?.isPlaying) {
         music.tickPosition();
         const offset = useSettingsStore.getState().lyricsSyncOffsetMs;
-        useLyricsStore
-          .getState()
-          .updatePosition(useMusicStore.getState().interpolatedPositionMs + offset);
+        const lyricsState = useLyricsStore.getState();
+        const evalRes = lyricsPlaybackSynchronizer.evaluate(lyricsState.document, {
+          positionMs: music.session.positionMs,
+          isPlaying: music.session.isPlaying,
+          playbackSpeed: music.session.playbackSpeed,
+          updatedAt: music.session.updatedAt,
+          syncOffsetMs: offset,
+        });
+        if (evalRes.changed) {
+          lyricsState.updatePosition(evalRes.positionMs);
+        }
       }
-    }, 120);
+    }, 100);
 
     return () => {
       mounted = false;

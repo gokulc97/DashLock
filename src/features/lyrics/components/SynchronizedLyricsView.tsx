@@ -1,5 +1,6 @@
 import React, {useEffect, useRef} from 'react';
 import {ScrollView, StyleSheet, Text, View} from 'react-native';
+import Animated, {useAnimatedStyle, withTiming} from 'react-native-reanimated';
 import {useTheme} from '@/core/theme/ThemeContext';
 import {LyricsPresentationStyle, LyricsStyleSettings} from '@/core/types';
 import {ActiveSyncState, LyricLine, LyricsDocument} from '../models/lyrics';
@@ -14,6 +15,127 @@ interface SynchronizedLyricsViewProps {
   error?: string | null;
   compact?: boolean;
 }
+
+const AnimatedLyricLine: React.FC<{
+  line: LyricLine;
+  idx: number;
+  isActive: boolean;
+  isPast: boolean;
+  syncState: ActiveSyncState;
+  styleSettings: LyricsStyleSettings;
+  presentation: LyricsPresentationStyle;
+  fontSize: number;
+  fontFamily?: string;
+  secondaryColor: string;
+  mutedColor: string;
+  accentColor: string;
+  onMeasureY: (idx: number, y: number) => void;
+}> = ({
+  line,
+  idx,
+  isActive,
+  isPast,
+  syncState,
+  styleSettings,
+  presentation,
+  fontSize,
+  fontFamily,
+  secondaryColor,
+  mutedColor,
+  accentColor,
+  onMeasureY,
+}) => {
+  const isMinimal = presentation === 'minimal_centered';
+  const enableGlow = presentation === 'classic_karaoke' || presentation === 'fullscreen_immersive';
+  const animDuration = isMinimal ? 140 : styleSettings.scrollSpeedMs;
+
+  const targetOpacity = isActive
+    ? 1
+    : isPast
+    ? Math.max(0.18, styleSettings.inactiveOpacity * 0.68)
+    : styleSettings.inactiveOpacity;
+
+  const targetScale = isActive && !isMinimal ? 1.04 : 0.96;
+
+  const animatedStyle = useAnimatedStyle(() => ({
+    opacity: withTiming(targetOpacity, {duration: animDuration}),
+    transform: [{scale: withTiming(targetScale, {duration: animDuration})}],
+  }));
+
+  return (
+    <Animated.View
+      onLayout={e => onMeasureY(idx, e.nativeEvent.layout.y)}
+      style={[
+        styles.lineContainer,
+        animatedStyle,
+        {
+          marginBottom: fontSize * (styleSettings.lineSpacing - 0.78),
+          alignItems:
+            styleSettings.textAlign === 'center'
+              ? 'center'
+              : styleSettings.textAlign === 'right'
+              ? 'flex-end'
+              : 'flex-start',
+        },
+      ]}>
+      {line.words && line.words.length > 0 && isActive ? (
+        <View
+          style={[
+            styles.wordsWrap,
+            {
+              justifyContent:
+                styleSettings.textAlign === 'center'
+                  ? 'center'
+                  : styleSettings.textAlign === 'right'
+                  ? 'flex-end'
+                  : 'flex-start',
+            },
+          ]}>
+          {line.words.map((word, wIdx) => (
+            <SyllableText
+              key={`${wIdx}-${word.text}`}
+              word={word}
+              isActiveWord={wIdx === syncState.wordIndex}
+              isPastWord={syncState.wordIndex >= 0 && wIdx < syncState.wordIndex}
+              activeSyllableIndex={syncState.syllableIndex}
+              syllableProgress={syncState.syllableProgress}
+              activeSyllableColor={styleSettings.activeSyllableColor}
+              activeWordColor={styleSettings.activeWordColor}
+              completedSyllableColor={styleSettings.completedSyllableColor}
+              inactiveColor={secondaryColor}
+              fontSize={fontSize}
+              fontFamily={fontFamily}
+              enableGlow={enableGlow}
+              presentation={presentation}
+            />
+          ))}
+        </View>
+      ) : (
+        <Text
+          style={{
+            fontSize: isActive ? fontSize * 1.05 : fontSize,
+            fontFamily,
+            fontWeight: isActive ? '800' : '600',
+            color: isActive ? styleSettings.activeWordColor : secondaryColor,
+            textAlign: styleSettings.textAlign,
+            textShadowColor: enableGlow && isActive ? styleSettings.activeSyllableColor : 'transparent',
+            textShadowOffset: {width: 0, height: 0},
+            textShadowRadius: enableGlow && isActive ? 10 : 0,
+          }}>
+          {line.text}
+        </Text>
+      )}
+
+      {styleSettings.showRomanized && line.romanized ? (
+        <Text style={[styles.subText, {color: mutedColor}]}>{line.romanized}</Text>
+      ) : null}
+
+      {styleSettings.showTranslation && line.translation ? (
+        <Text style={[styles.subText, {color: accentColor}]}>{line.translation}</Text>
+      ) : null}
+    </Animated.View>
+  );
+};
 
 export const SynchronizedLyricsView: React.FC<SynchronizedLyricsViewProps> = ({
   document,
@@ -33,7 +155,7 @@ export const SynchronizedLyricsView: React.FC<SynchronizedLyricsViewProps> = ({
       const y = lineOffsets.current[syncState.lineIndex];
       if (y !== undefined) {
         scrollRef.current.scrollTo({
-          y: Math.max(0, y - (compact ? 48 : 110)),
+          y: Math.max(0, y - (compact ? 42 : 110)),
           animated: true,
         });
       }
@@ -69,92 +191,7 @@ export const SynchronizedLyricsView: React.FC<SynchronizedLyricsViewProps> = ({
       : undefined;
 
   const isMinimal = presentation === 'minimal_centered';
-
-  const renderLine = (line: LyricLine, idx: number) => {
-    const isActive = idx === syncState.lineIndex;
-    const isPast = syncState.lineIndex >= 0 && idx < syncState.lineIndex;
-
-    if (isMinimal && Math.abs(idx - Math.max(0, syncState.lineIndex)) > 1) {
-      return null;
-    }
-
-    const lineOpacity = isActive
-      ? 1
-      : isPast
-      ? Math.max(0.22, styleSettings.inactiveOpacity * 0.75)
-      : styleSettings.inactiveOpacity;
-
-    return (
-      <View
-        key={`${idx}-${line.startTimeMs}`}
-        onLayout={e => {
-          lineOffsets.current[idx] = e.nativeEvent.layout.y;
-        }}
-        style={[
-          styles.lineContainer,
-          {
-            marginBottom: fontSize * (styleSettings.lineSpacing - 0.8),
-            opacity: lineOpacity,
-            alignItems:
-              styleSettings.textAlign === 'center'
-                ? 'center'
-                : styleSettings.textAlign === 'right'
-                ? 'flex-end'
-                : 'flex-start',
-          },
-        ]}>
-        {line.words && line.words.length > 0 && isActive ? (
-          <View
-            style={[
-              styles.wordsWrap,
-              {
-                justifyContent:
-                  styleSettings.textAlign === 'center'
-                    ? 'center'
-                    : styleSettings.textAlign === 'right'
-                    ? 'flex-end'
-                    : 'flex-start',
-              },
-            ]}>
-            {line.words.map((word, wIdx) => (
-              <SyllableText
-                key={`${wIdx}-${word.text}`}
-                word={word}
-                isActiveWord={wIdx === syncState.wordIndex}
-                isPastWord={syncState.wordIndex >= 0 && wIdx < syncState.wordIndex}
-                activeSyllableIndex={syncState.syllableIndex}
-                syllableProgress={syncState.syllableProgress}
-                activeSyllableColor={styleSettings.activeSyllableColor}
-                activeWordColor={styleSettings.activeWordColor}
-                inactiveColor={theme.textSecondary}
-                fontSize={fontSize}
-                fontFamily={fontFamily}
-              />
-            ))}
-          </View>
-        ) : (
-          <Text
-            style={{
-              fontSize: isActive ? fontSize * 1.06 : fontSize,
-              fontFamily,
-              fontWeight: isActive ? '800' : '600',
-              color: isActive ? styleSettings.activeWordColor : theme.textSecondary,
-              textAlign: styleSettings.textAlign,
-            }}>
-            {line.text}
-          </Text>
-        )}
-
-        {styleSettings.showRomanized && line.romanized ? (
-          <Text style={[styles.subText, {color: theme.textMuted}]}>{line.romanized}</Text>
-        ) : null}
-
-        {styleSettings.showTranslation && line.translation ? (
-          <Text style={[styles.subText, {color: theme.accent}]}>{line.translation}</Text>
-        ) : null}
-      </View>
-    );
-  };
+  const showWindowedLines = compact || isMinimal;
 
   return (
     <ScrollView
@@ -162,10 +199,39 @@ export const SynchronizedLyricsView: React.FC<SynchronizedLyricsViewProps> = ({
       style={styles.scroll}
       contentContainerStyle={[
         styles.contentContainer,
-        isMinimal && styles.minimalContent,
+        showWindowedLines && styles.minimalContent,
       ]}
       showsVerticalScrollIndicator={false}>
-      {document.lines.map(renderLine)}
+      {document.lines.map((line, idx) => {
+        // In compact StandBy card or Minimal mode, spotlight previous, current, and upcoming lines
+        if (
+          showWindowedLines &&
+          syncState.lineIndex >= 0 &&
+          Math.abs(idx - syncState.lineIndex) > (compact ? 2 : 1)
+        ) {
+          return null;
+        }
+        return (
+          <AnimatedLyricLine
+            key={`${idx}-${line.startTimeMs}`}
+            line={line}
+            idx={idx}
+            isActive={idx === syncState.lineIndex}
+            isPast={syncState.lineIndex >= 0 && idx < syncState.lineIndex}
+            syncState={syncState}
+            styleSettings={styleSettings}
+            presentation={presentation}
+            fontSize={fontSize}
+            fontFamily={fontFamily}
+            secondaryColor={theme.textSecondary}
+            mutedColor={theme.textMuted}
+            accentColor={theme.accent}
+            onMeasureY={(i, y) => {
+              lineOffsets.current[i] = y;
+            }}
+          />
+        );
+      })}
     </ScrollView>
   );
 };

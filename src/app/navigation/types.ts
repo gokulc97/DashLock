@@ -8,6 +8,7 @@ export type RootStackParamList = {
   FullScreenLyrics: undefined;
   LyricsSearch: {initialQuery?: string} | undefined;
   LyricsDetails: undefined;
+  LyricsAnimationStudio: undefined;
   WidgetCustomization: undefined;
   DashboardLayoutEditor: undefined;
   ThemeStudio: undefined;

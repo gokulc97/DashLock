@@ -6,6 +6,10 @@ import {DashLockNative} from '@/native/android/DashLockNative';
 
 export function syncProviderCredentialsFromSettings(): void {
   const s = useSettingsStore.getState();
+  lyricsDiscoveryEngine.liriqoProvider.configure(
+    s.liriqoEndpoint || null,
+    s.liriqoApiKey || null,
+  );
   lyricsDiscoveryEngine.geniusProvider.setApiToken(s.geniusApiToken || null);
   lyricsDiscoveryEngine.customProvider.configure(
     s.customLyricsEndpoint || null,

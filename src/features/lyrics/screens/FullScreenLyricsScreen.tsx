@@ -14,11 +14,11 @@ import {SynchronizedLyricsView} from '../components/SynchronizedLyricsView';
 type Props = NativeStackScreenProps<RootStackParamList, 'FullScreenLyrics'>;
 
 const STYLES_LIST: Array<{id: LyricsPresentationStyle; label: string}> = [
-  {id: 'apple_music', label: 'Apple'},
   {id: 'classic_karaoke', label: 'Karaoke'},
+  {id: 'apple_music', label: 'Apple'},
   {id: 'minimal_centered', label: 'Minimal'},
-  {id: 'floating', label: 'Floating'},
   {id: 'fullscreen_immersive', label: 'Immersive'},
+  {id: 'floating', label: 'Word Track'},
 ];
 
 export const FullScreenLyricsScreen: React.FC<Props> = ({navigation}) => {
@@ -48,6 +48,9 @@ export const FullScreenLyricsScreen: React.FC<Props> = ({navigation}) => {
           </Text>
         </View>
         <View style={styles.headerActions}>
+          <Pressable onPress={() => navigation.navigate('LyricsAnimationStudio')}>
+            <Text style={[styles.navBtn, {color: theme.textSecondary}]}>Studio</Text>
+          </Pressable>
           <Pressable onPress={() => navigation.navigate('LyricsDetails')}>
             <Text style={[styles.navBtn, {color: theme.textSecondary}]}>Info</Text>
           </Pressable>

@@ -70,7 +70,7 @@ describe('musicSession, audioOutput, lyricsCache & standByActivation', () => {
       durationMs: 240_000,
       provider: 'lrclib',
       syncLevel: 'line',
-      timingSource: 'original',
+      timingSource: 'native',
       language: 'en',
       confidence: 0.9,
       plainLyrics: 'Far away',

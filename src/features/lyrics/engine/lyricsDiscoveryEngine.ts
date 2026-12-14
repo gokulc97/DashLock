@@ -1,3 +1,4 @@
+import {detectLyricsLanguage} from '@/core/utils/syllabifier';
 import {lyricsCacheRepository} from '@/database/repositories/LyricsCacheRepository';
 import {
   LyricsDocument,
@@ -9,19 +10,25 @@ import {CustomProvider} from '../providers/CustomProvider';
 import {EmbeddedLyricsProvider} from '../providers/EmbeddedLyricsProvider';
 import {GeniusProvider} from '../providers/GeniusProvider';
 import {ILyricsProvider} from '../providers/ILyricsProvider';
+import {LiriQoProvider} from '../providers/LiriQoProvider';
 import {LrclibProvider} from '../providers/LrclibProvider';
 import {LyricsOvhProvider} from '../providers/LyricsOvhProvider';
+import {NeteaseProvider} from '../providers/NeteaseProvider';
 import {parseLrc, parsePlainLyrics} from './lrcParser';
+import {validateLyricsAlignment} from './lyricsAlignmentValidator';
 import {scoreLyricsCandidate} from './lyricsMatcher';
+import {parseTtml} from './ttmlParser';
+import {parseYrc} from './yrcParser';
 
 const SYNC_PRIORITY: Record<SyncLevel, number> = {
-  syllable: 4,
+  syllable: 5,
+  character: 4,
   word: 3,
   line: 2,
   plain: 1,
 };
 
-const PROVIDER_TIMEOUT_MS = 6000;
+const PROVIDER_TIMEOUT_MS = 6500;
 
 export interface DiscoveryResult {
   document: LyricsDocument | null;
@@ -30,18 +37,28 @@ export interface DiscoveryResult {
   error?: string;
 }
 
+/**
+ * LyricsProviderManager / Discovery Engine:
+ * Runs all configured providers concurrently, parses TTML / YRC / ELRC / LRC / Plain,
+ * scores metadata accuracy, runs LyricsAlignmentValidator, and ranks by:
+ *   syllable (native) > character (native) > word (native) > aligned > line > plain
+ */
 export class LyricsDiscoveryEngine {
   readonly embeddedProvider = new EmbeddedLyricsProvider();
+  readonly liriqoProvider = new LiriQoProvider();
+  readonly customProvider = new CustomProvider();
   readonly lrclibProvider = new LrclibProvider();
+  readonly neteaseProvider = new NeteaseProvider();
   readonly lyricsOvhProvider = new LyricsOvhProvider();
   readonly geniusProvider = new GeniusProvider();
-  readonly customProvider = new CustomProvider();
 
   private getProviders(): ILyricsProvider[] {
     return [
       this.embeddedProvider,
+      this.liriqoProvider,
       this.customProvider,
       this.lrclibProvider,
+      this.neteaseProvider,
       this.lyricsOvhProvider,
       this.geniusProvider,
     ]
@@ -72,9 +89,9 @@ export class LyricsDiscoveryEngine {
     const acceptedDocs: LyricsDocument[] = [];
     let candidatesChecked = 0;
 
-    // Query all configured providers in parallel with per-provider timeout
+    // Concurrent provider search with controlled per-provider timeout & abort propagation
     const results = await Promise.allSettled(
-      providers.map(provider => this.searchWithTimeout(provider, query, options.signal)),
+      providers.map(provider => this.searchWithRetryAndTimeout(provider, query, options.signal)),
     );
 
     if (options.signal?.aborted) {
@@ -87,7 +104,9 @@ export class LyricsDiscoveryEngine {
         candidatesChecked++;
         const match = scoreLyricsCandidate(query, candidate);
         if (!match.accepted) continue;
-        acceptedDocs.push(this.materializeDocument(candidate, match.score, query.durationMs ?? 0));
+
+        const doc = this.materializeAndValidate(candidate, match.score, query.durationMs ?? 0);
+        if (doc) acceptedDocs.push(doc);
       }
     }
 
@@ -96,8 +115,12 @@ export class LyricsDiscoveryEngine {
     }
 
     acceptedDocs.sort((a, b) => {
+      // Native timing outranks aligned/estimated timing at the same sync level
       const sDiff = SYNC_PRIORITY[b.syncLevel] - SYNC_PRIORITY[a.syncLevel];
       if (sDiff !== 0) return sDiff;
+      const srcA = a.timingSource === 'native' ? 2 : a.timingSource === 'aligned' ? 1 : 0;
+      const srcB = b.timingSource === 'native' ? 2 : b.timingSource === 'aligned' ? 1 : 0;
+      if (srcA !== srcB) return srcB - srcA;
       return b.confidence - a.confidence;
     });
 
@@ -107,52 +130,58 @@ export class LyricsDiscoveryEngine {
     return {document: best, fromCache: false, candidatesChecked};
   }
 
-  private async searchWithTimeout(
+  private async searchWithRetryAndTimeout(
     provider: ILyricsProvider,
     query: LyricsSearchQuery,
     parentSignal?: AbortSignal,
   ): Promise<LyricsProviderCandidate[]> {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), PROVIDER_TIMEOUT_MS);
-    const onParentAbort = () => controller.abort();
-    parentSignal?.addEventListener('abort', onParentAbort, {once: true});
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (parentSignal?.aborted) return [];
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), PROVIDER_TIMEOUT_MS);
+      const onParentAbort = () => controller.abort();
+      parentSignal?.addEventListener('abort', onParentAbort, {once: true});
 
-    try {
-      return await provider.search(query, controller.signal);
-    } finally {
-      clearTimeout(timer);
-      parentSignal?.removeEventListener('abort', onParentAbort);
+      try {
+        return await provider.search(query, controller.signal);
+      } catch {
+        if (parentSignal?.aborted || attempt === 1) return [];
+      } finally {
+        clearTimeout(timer);
+        parentSignal?.removeEventListener('abort', onParentAbort);
+      }
     }
+    return [];
   }
 
-  private materializeDocument(
+  private materializeAndValidate(
+    candidate: LyricsProviderCandidate,
+    confidence: number,
+    fallbackDurationMs: number,
+  ): LyricsDocument | null {
+    const rawDoc = this.materializeRaw(candidate, confidence, fallbackDurationMs);
+    if (!rawDoc || rawDoc.lines.length === 0) return null;
+
+    const validation = validateLyricsAlignment(rawDoc);
+    return {
+      ...rawDoc,
+      syncLevel: validation.validatedSyncLevel,
+      confidenceCategory: validation.confidenceCategory,
+      alignmentConfidence: validation.alignmentConfidence,
+      lines: validation.sanitizedLines,
+      processingStatus: validation.issues.length > 0 ? validation.issues.join('; ') : 'Validated',
+    };
+  }
+
+  private materializeRaw(
     candidate: LyricsProviderCandidate,
     confidence: number,
     fallbackDurationMs: number,
   ): LyricsDocument {
-    const language = candidate.language ?? 'en';
+    const timingSource = candidate.timingSource ?? 'native';
 
-    if (candidate.syllableLines && candidate.syllableLines.length > 0) {
-      return {
-        id: candidate.id,
-        title: candidate.title,
-        artist: candidate.artist,
-        album: candidate.album,
-        durationMs: candidate.durationMs || fallbackDurationMs,
-        provider: candidate.provider,
-        syncLevel: 'syllable',
-        timingSource: 'original',
-        language,
-        confidence,
-        plainLyrics: candidate.plainLyrics || candidate.syllableLines.map(l => l.text).join('\n'),
-        lines: candidate.syllableLines,
-        isInstrumental: candidate.isInstrumental,
-        retrievedAt: Date.now(),
-      };
-    }
-
-    if (candidate.syncedLyrics && candidate.syncedLyrics.trim().length > 0) {
-      const parsed = parseLrc(candidate.syncedLyrics, candidate.durationMs || fallbackDurationMs, language);
+    if (candidate.ttmlLyrics && candidate.ttmlLyrics.trim().length > 0) {
+      const parsed = parseTtml(candidate.ttmlLyrics);
       return {
         id: candidate.id,
         title: candidate.title,
@@ -161,8 +190,73 @@ export class LyricsDiscoveryEngine {
         durationMs: candidate.durationMs || fallbackDurationMs,
         provider: candidate.provider,
         syncLevel: parsed.syncLevel,
-        timingSource: 'original',
-        language,
+        timingSource,
+        language: candidate.language ?? parsed.language,
+        confidence,
+        plainLyrics: candidate.plainLyrics || parsed.plainLyrics,
+        rawSyncedLyrics: candidate.ttmlLyrics,
+        lines: parsed.lines,
+        isInstrumental: candidate.isInstrumental,
+        retrievedAt: Date.now(),
+      };
+    }
+
+    if (candidate.yrcLyrics && candidate.yrcLyrics.trim().length > 0) {
+      const parsed = parseYrc(candidate.yrcLyrics);
+      if (parsed.lines.length > 0) {
+        return {
+          id: candidate.id,
+          title: candidate.title,
+          artist: candidate.artist,
+          album: candidate.album,
+          durationMs: candidate.durationMs || fallbackDurationMs,
+          provider: candidate.provider,
+          syncLevel: parsed.syncLevel,
+          timingSource,
+          language: candidate.language ?? parsed.language,
+          confidence,
+          plainLyrics: candidate.plainLyrics || parsed.plainLyrics,
+          rawSyncedLyrics: candidate.yrcLyrics,
+          lines: parsed.lines,
+          isInstrumental: candidate.isInstrumental,
+          retrievedAt: Date.now(),
+        };
+      }
+    }
+
+    if (candidate.syllableLines && candidate.syllableLines.length > 0) {
+      const plain = candidate.plainLyrics || candidate.syllableLines.map(l => l.text).join('\n');
+      return {
+        id: candidate.id,
+        title: candidate.title,
+        artist: candidate.artist,
+        album: candidate.album,
+        durationMs: candidate.durationMs || fallbackDurationMs,
+        provider: candidate.provider,
+        syncLevel: candidate.syncLevel,
+        timingSource,
+        language: candidate.language ?? detectLyricsLanguage(plain),
+        confidence,
+        plainLyrics: plain,
+        lines: candidate.syllableLines,
+        isInstrumental: candidate.isInstrumental,
+        retrievedAt: Date.now(),
+      };
+    }
+
+    if (candidate.syncedLyrics && candidate.syncedLyrics.trim().length > 0) {
+      const lang = candidate.language ?? detectLyricsLanguage(candidate.syncedLyrics);
+      const parsed = parseLrc(candidate.syncedLyrics, candidate.durationMs || fallbackDurationMs, lang);
+      return {
+        id: candidate.id,
+        title: candidate.title,
+        artist: candidate.artist,
+        album: candidate.album,
+        durationMs: candidate.durationMs || fallbackDurationMs,
+        provider: candidate.provider,
+        syncLevel: parsed.syncLevel,
+        timingSource,
+        language: lang,
         confidence,
         plainLyrics: candidate.plainLyrics || parsed.plainLyrics,
         rawSyncedLyrics: candidate.syncedLyrics,
@@ -181,8 +275,8 @@ export class LyricsDiscoveryEngine {
       durationMs: candidate.durationMs || fallbackDurationMs,
       provider: candidate.provider,
       syncLevel: 'plain',
-      timingSource: 'original',
-      language,
+      timingSource: 'none',
+      language: candidate.language ?? detectLyricsLanguage(plainText),
       confidence,
       plainLyrics: plainText,
       lines: parsePlainLyrics(plainText),
@@ -193,3 +287,4 @@ export class LyricsDiscoveryEngine {
 }
 
 export const lyricsDiscoveryEngine = new LyricsDiscoveryEngine();
+export const lyricsProviderManager = lyricsDiscoveryEngine;

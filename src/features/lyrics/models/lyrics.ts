@@ -1,13 +1,20 @@
-export type SyncLevel = 'syllable' | 'word' | 'line' | 'plain';
+export type SyncLevel = 'syllable' | 'character' | 'word' | 'line' | 'plain';
+
+export type TimingSource = 'native' | 'aligned' | 'estimated' | 'none';
+
+export type ConfidenceCategory = 'High' | 'Medium' | 'Low';
 
 export interface LyricSyllable {
+  id?: string;
   text: string;
   startTimeMs: number;
   endTimeMs: number;
   confidence: number;
+  source?: 'native' | 'aligned' | 'estimated';
 }
 
 export interface LyricWord {
+  id?: string;
   text: string;
   startTimeMs: number;
   endTimeMs: number;
@@ -15,11 +22,14 @@ export interface LyricWord {
 }
 
 export interface LyricLine {
+  id?: string;
   index: number;
   text: string;
   startTimeMs: number;
   endTimeMs: number;
+  confidence?: number;
   isInstrumental?: boolean;
+  isBackgroundVocal?: boolean;
   words?: LyricWord[];
   translation?: string;
   romanized?: string;
@@ -27,19 +37,24 @@ export interface LyricLine {
 
 export interface LyricsDocument {
   id: string;
+  trackId?: string;
   title: string;
   artist: string;
   album?: string;
   durationMs: number;
   provider: string;
   syncLevel: SyncLevel;
-  timingSource?: 'original' | 'aligned' | 'estimated';
+  timingSource?: TimingSource;
+  confidenceCategory?: ConfidenceCategory;
+  alignmentConfidence?: number;
   language: string;
   confidence: number;
   plainLyrics: string;
   rawSyncedLyrics?: string;
   lines: LyricLine[];
   isInstrumental?: boolean;
+  syncOffsetMs?: number;
+  processingStatus?: string;
   retrievedAt: number;
 }
 
@@ -48,6 +63,7 @@ export interface LyricsSearchQuery {
   artist: string;
   album?: string;
   durationMs?: number;
+  isrc?: string;
 }
 
 export interface LyricsProviderCandidate {
@@ -58,10 +74,14 @@ export interface LyricsProviderCandidate {
   durationMs: number;
   provider: string;
   syncLevel: SyncLevel;
+  timingSource?: TimingSource;
   language?: string;
   plainLyrics?: string;
   syncedLyrics?: string;
+  ttmlLyrics?: string;
+  yrcLyrics?: string;
   syllableLines?: LyricLine[];
+  translationMap?: Record<number, string>;
   isInstrumental?: boolean;
 }
 

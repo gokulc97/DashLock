@@ -66,6 +66,8 @@ interface PersistedSettings {
   weatherCity: string;
   weatherUseGps: boolean;
   weatherUnit: 'C' | 'F';
+  liriqoEndpoint: string;
+  liriqoApiKey: string;
   customLyricsEndpoint: string;
   customLyricsApiKey: string;
   geniusApiToken: string;
@@ -105,6 +107,8 @@ const initialPersisted: PersistedSettings = readJsonStorage<PersistedSettings>(S
   weatherCity: 'San Francisco',
   weatherUseGps: false,
   weatherUnit: 'C',
+  liriqoEndpoint: '',
+  liriqoApiKey: '',
   customLyricsEndpoint: '',
   customLyricsApiKey: '',
   geniusApiToken: '',
@@ -263,6 +267,8 @@ function extractPersisted(s: SettingsStore): PersistedSettings {
     weatherCity: s.weatherCity,
     weatherUseGps: s.weatherUseGps,
     weatherUnit: s.weatherUnit,
+    liriqoEndpoint: s.liriqoEndpoint,
+    liriqoApiKey: s.liriqoApiKey,
     customLyricsEndpoint: s.customLyricsEndpoint,
     customLyricsApiKey: s.customLyricsApiKey,
     geniusApiToken: s.geniusApiToken,

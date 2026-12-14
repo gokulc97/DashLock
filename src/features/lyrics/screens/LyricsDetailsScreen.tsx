@@ -24,10 +24,15 @@ export const LyricsDetailsScreen: React.FC = () => {
           <InfoRow label="Album" value={doc.album || '—'} />
           <InfoRow label="Provider" value={doc.provider.toUpperCase()} />
           <InfoRow label="Sync Level" value={doc.syncLevel.toUpperCase()} />
+          <InfoRow label="Timing Provenance" value={(doc.timingSource ?? 'native').toUpperCase()} />
+          <InfoRow label="Alignment Confidence" value={doc.confidenceCategory ?? 'High'} />
           <InfoRow label="Match Confidence" value={`${Math.round(doc.confidence * 100)}%`} />
           <InfoRow label="Language" value={doc.language} />
           <InfoRow label="Line Count" value={String(doc.lines.length)} />
           <InfoRow label="Source" value={fromCache ? 'Offline SQLite Cache' : 'Live Network'} />
+          {doc.processingStatus ? (
+            <InfoRow label="Validation" value={doc.processingStatus} />
+          ) : null}
         </View>
       )}
     </ScrollView>
