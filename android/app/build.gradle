@@ -31,6 +31,20 @@ android {
         }
     }
 
+    packaging {
+        jniLibs {
+            pickFirsts += [
+                '**/libreact_nativemodule_core.so',
+                '**/libjsi.so',
+                '**/libfbjni.so',
+                '**/libc++_shared.so',
+                '**/libturbomodulejsijni.so',
+                '**/libfolly_runtime.so',
+                '**/libglog.so',
+            ]
+        }
+    }
+
     buildTypes {
         debug {
             signingConfig signingConfigs.debug
