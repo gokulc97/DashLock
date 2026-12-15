@@ -1,10 +1,13 @@
-import React from 'react';
+import React, {useMemo} from 'react';
 import {Pressable, StyleSheet, Text, View} from 'react-native';
 import {useLyricsStore} from '@/app/store/useLyricsStore';
 import {useSettingsStore} from '@/app/store/useSettingsStore';
 import {useTheme} from '@/core/theme/ThemeContext';
 import {radii, spacing} from '@/core/theme/tokens';
+import {LyricsDisplayMode} from '@/core/types';
+import {SyncLevelSelector} from '@/features/lyrics/components/SyncLevelSelector';
 import {SynchronizedLyricsView} from '@/features/lyrics/components/SynchronizedLyricsView';
+import {resolveLyricsHierarchyForDisplay} from '@/features/lyrics/synchronization/lyricsHierarchyResolver';
 
 interface LyricsWidgetProps {
   onOpenFullScreen?: () => void;
@@ -18,6 +21,18 @@ export const LyricsWidget: React.FC<LyricsWidgetProps> = ({onOpenFullScreen}) =>
   const error = useLyricsStore(s => s.error);
   const lyricsStyle = useSettingsStore(s => s.lyricsStyle);
   const presentation = useSettingsStore(s => s.lyricsPresentation);
+  const displayMode = useSettingsStore(s => s.lyricsDisplayMode);
+  const updateSettings = useSettingsStore(s => s.updateSettings);
+
+  const resolved = useMemo(
+    () => resolveLyricsHierarchyForDisplay(document, displayMode),
+    [document, displayMode],
+  );
+
+  const handleModeChange = (nextMode: LyricsDisplayMode) => {
+    updateSettings({lyricsDisplayMode: nextMode});
+    useLyricsStore.getState().recomputeForMode(nextMode);
+  };
 
   return (
     <View
@@ -30,20 +45,25 @@ export const LyricsWidget: React.FC<LyricsWidgetProps> = ({onOpenFullScreen}) =>
         },
       ]}>
       <View style={styles.header}>
-        <Text style={[styles.badge, {color: theme.accent}]}>
-          {document ? `${document.syncLevel.toUpperCase()} SYNC` : 'LYRICS'}
-        </Text>
+        <SyncLevelSelector
+          mode={displayMode}
+          onChange={handleModeChange}
+          isEstimated={resolved.hasEstimatedTimings}
+          compact
+        />
         {onOpenFullScreen && (
-          <Pressable onPress={onOpenFullScreen}>
+          <Pressable onPress={onOpenFullScreen} style={styles.expandBtn}>
             <Text style={[styles.expand, {color: theme.textSecondary}]}>Expand ↗</Text>
           </Pressable>
         )}
       </View>
+
       <SynchronizedLyricsView
         document={document}
         syncState={syncState}
         styleSettings={lyricsStyle}
         presentation={presentation}
+        displayMode={displayMode}
         isLoading={isLoading}
         error={error}
         compact
@@ -61,14 +81,17 @@ const styles = StyleSheet.create({
   },
   header: {
     flexDirection: 'row',
+    alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 8,
+    paddingHorizontal: 4,
     paddingTop: 4,
+    paddingBottom: 6,
+    gap: 8,
   },
-  badge: {
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 1,
+  expandBtn: {
+    flexShrink: 0,
+    paddingVertical: 4,
+    paddingLeft: 6,
   },
   expand: {
     fontSize: 12,

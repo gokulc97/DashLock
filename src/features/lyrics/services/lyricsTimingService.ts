@@ -69,12 +69,24 @@ export function updateLineTiming(
             startMs,
             endMs,
             timingOrigin: 'manually_verified' as const,
-            // Clamp existing words safely without destroying them
-            words: l.words.map(w => ({
-              ...w,
-              startMs: Math.max(startMs, Math.min(endMs - 20, w.startMs)),
-              endMs: Math.min(endMs, Math.max(startMs + 20, w.endMs)),
-            })),
+            // Preserve manually corrected child timings untouched and flag for user review
+            words: l.words.map(w => {
+              const isManual = w.timingOrigin === 'manually_verified';
+              const outOfBounds = w.startMs < startMs || w.endMs > endMs;
+              return {
+                ...w,
+                needsReview: isManual || outOfBounds ? true : w.needsReview,
+                startMs: isManual ? w.startMs : Math.max(startMs, Math.min(endMs - 20, w.startMs)),
+                endMs: isManual ? w.endMs : Math.min(endMs, Math.max(startMs + 20, w.endMs)),
+                syllables: w.syllables.map(s => ({
+                  ...s,
+                  needsReview:
+                    s.timingOrigin === 'manually_verified' || s.startMs < startMs || s.endMs > endMs
+                      ? true
+                      : s.needsReview,
+                })),
+              };
+            }),
           }
         : l,
     ),
@@ -113,11 +125,17 @@ export function updateWordTiming(
               startMs,
               endMs,
               timingOrigin: 'manually_verified' as const,
-              syllables: w.syllables.map(s => ({
-                ...s,
-                startMs: Math.max(startMs, Math.min(endMs - 10, s.startMs)),
-                endMs: Math.min(endMs, Math.max(startMs + 10, s.endMs)),
-              })),
+              needsReview: false,
+              syllables: w.syllables.map(s => {
+                const isManual = s.timingOrigin === 'manually_verified';
+                const outOfBounds = s.startMs < startMs || s.endMs > endMs;
+                return {
+                  ...s,
+                  needsReview: isManual || outOfBounds ? true : s.needsReview,
+                  startMs: isManual ? s.startMs : Math.max(startMs, Math.min(endMs - 10, s.startMs)),
+                  endMs: isManual ? s.endMs : Math.min(endMs, Math.max(startMs + 10, s.endMs)),
+                };
+              }),
             }
           : w,
       );
@@ -164,11 +182,17 @@ export function updateSyllableTiming(
                   startMs,
                   endMs,
                   timingOrigin: 'manually_verified',
-                  phonemes: s.phonemes.map(p => ({
-                    ...p,
-                    startMs: Math.max(startMs, Math.min(endMs - 5, p.startMs)),
-                    endMs: Math.min(endMs, Math.max(startMs + 5, p.endMs)),
-                  })),
+                  needsReview: false,
+                  phonemes: s.phonemes.map(p => {
+                    const isManual = p.timingOrigin === 'manually_verified';
+                    const outOfBounds = p.startMs < startMs || p.endMs > endMs;
+                    return {
+                      ...p,
+                      needsReview: isManual || outOfBounds ? true : p.needsReview,
+                      startMs: isManual ? p.startMs : Math.max(startMs, Math.min(endMs - 5, p.startMs)),
+                      endMs: isManual ? p.endMs : Math.min(endMs, Math.max(startMs + 5, p.endMs)),
+                    };
+                  }),
                 }
               : s,
           );
@@ -216,7 +240,7 @@ export function updatePhonemeTiming(
 
               const phonemes: CanonicalPhoneme[] = s.phonemes.map(p =>
                 p.id === phonemeId
-                  ? {...p, startMs, endMs, timingOrigin: 'manually_verified'}
+                  ? {...p, startMs, endMs, timingOrigin: 'manually_verified', needsReview: false}
                   : p,
               );
               return {...s, phonemes};

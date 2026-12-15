@@ -1,5 +1,6 @@
 import {syllabifyWord} from '@/core/utils/syllabifier';
 import {CanonicalSyllable, CanonicalWord, createStableId} from '../canonical/canonicalSchema';
+import {allocateProportionalTimings} from '../synchronization/timingAllocator';
 
 /**
  * Stage 4: Language-aware syllable segmentation + proportional weight estimation
@@ -14,40 +15,24 @@ export function generateEstimatedSyllableTimings(
   const effectiveParts = parts.length > 0 ? parts : [word.text];
 
   const wordStart = Math.max(0, Math.round(word.startMs));
-  const wordEnd = Math.max(wordStart + effectiveParts.length * 20, Math.round(word.endMs));
-  const totalDur = wordEnd - wordStart;
-
+  const wordEnd = Math.max(wordStart + effectiveParts.length, Math.round(word.endMs));
   const weights = effectiveParts.map(p => Math.max(1, p.length));
-  const totalWeight = weights.reduce((a, b) => a + b, 0);
-  const minDur = Math.min(40, Math.floor(totalDur / effectiveParts.length));
+  const intervals = allocateProportionalTimings(weights, wordStart, wordEnd);
 
-  const syllables: CanonicalSyllable[] = [];
-  let cursor = wordStart;
-
-  for (let i = 0; i < effectiveParts.length; i++) {
-    const isLast = i === effectiveParts.length - 1;
-    const estDur = Math.round((totalDur * weights[i]!) / totalWeight);
-    const remaining = effectiveParts.length - 1 - i;
-    const maxEnd = wordEnd - remaining * minDur;
-    const endMs = isLast
-      ? wordEnd
-      : Math.min(maxEnd, Math.max(cursor + minDur, cursor + estDur));
-
-    syllables.push({
+  return effectiveParts.map((textPart, i) => {
+    const slot = intervals[i]!;
+    return {
       id: createStableId('syl'),
       sequence: i + 1,
-      text: effectiveParts[i]!,
-      startMs: cursor,
-      endMs,
+      text: textPart,
+      startMs: slot.startTimeMs,
+      endMs: slot.endTimeMs,
       stress: i === 0 ? 'primary' : 'unstressed',
       timingOrigin: 'estimated',
       confidence: null,
       phonemes: [],
-    });
-    cursor = endMs;
-  }
-
-  return syllables;
+    };
+  });
 }
 
 export function resequenceSyllables(syllables: CanonicalSyllable[]): CanonicalSyllable[] {

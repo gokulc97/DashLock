@@ -1,7 +1,10 @@
+import {LyricsDisplayMode} from '@/core/types';
 import {lyricsDiscoveryEngine} from '@/features/lyrics/engine/lyricsDiscoveryEngine';
 import {ActiveSyncState, LyricsDocument} from '@/features/lyrics/models/lyrics';
+import {resolveLyricsHierarchyForDisplay} from '@/features/lyrics/synchronization/lyricsHierarchyResolver';
 import {computeSyncState} from '@/features/lyrics/synchronization/syncEngine';
 import {create} from 'zustand';
+import {useSettingsStore} from './useSettingsStore';
 
 export type LyricsSearchStatus =
   | 'idle'
@@ -19,6 +22,7 @@ interface LyricsStore {
   fromCache: boolean;
   error: string | null;
   syncState: ActiveSyncState;
+  lastPositionMs: number;
   lastTrackSignature: string | null;
   fetchForTrack: (params: {
     title: string;
@@ -27,8 +31,9 @@ interface LyricsStore {
     durationMs?: number;
     bypassCache?: boolean;
   }) => Promise<void>;
-  updatePosition: (positionMs: number) => void;
-  setDocument: (doc: LyricsDocument | null) => void;
+  updatePosition: (positionMs: number, mode?: LyricsDisplayMode) => void;
+  recomputeForMode: (mode: LyricsDisplayMode, overridePositionMs?: number) => void;
+  setDocument: (doc: LyricsDocument | null, mode?: LyricsDisplayMode) => void;
   clear: () => void;
 }
 
@@ -36,9 +41,11 @@ const EMPTY_SYNC: ActiveSyncState = {
   lineIndex: -1,
   wordIndex: -1,
   syllableIndex: -1,
+  phonemeIndex: -1,
   lineProgress: 0,
   wordProgress: 0,
   syllableProgress: 0,
+  phonemeProgress: 0,
 };
 
 let activeAbortController: AbortController | null = null;
@@ -51,6 +58,7 @@ export const useLyricsStore = create<LyricsStore>((set, get) => ({
   fromCache: false,
   error: null,
   syncState: EMPTY_SYNC,
+  lastPositionMs: 0,
   lastTrackSignature: null,
 
   fetchForTrack: async ({title, artist, album, durationMs, bypassCache}) => {
@@ -80,6 +88,10 @@ export const useLyricsStore = create<LyricsStore>((set, get) => ({
       );
       if (activeAbortController.signal.aborted) return;
 
+      const mode = useSettingsStore.getState().lyricsDisplayMode ?? 'word';
+      const pos = get().lastPositionMs;
+      const {resolvedDoc} = resolveLyricsHierarchyForDisplay(result.document, mode);
+
       set({
         document: result.document,
         fromCache: result.fromCache,
@@ -91,7 +103,7 @@ export const useLyricsStore = create<LyricsStore>((set, get) => ({
             : 'synchronizing'
           : 'unavailable',
         error: result.document ? null : 'Lyrics unavailable for this track',
-        syncState: EMPTY_SYNC,
+        syncState: result.document ? computeSyncState(resolvedDoc, pos) : EMPTY_SYNC,
       });
     } catch (e) {
       if ((e as {name?: string})?.name === 'AbortError') return;
@@ -103,19 +115,33 @@ export const useLyricsStore = create<LyricsStore>((set, get) => ({
     }
   },
 
-  updatePosition: positionMs => {
+  updatePosition: (positionMs, mode) => {
     const doc = get().document;
-    const next = computeSyncState(doc, positionMs);
-    set({syncState: next});
+    const effectiveMode = mode ?? useSettingsStore.getState().lyricsDisplayMode ?? 'word';
+    const {resolvedDoc} = resolveLyricsHierarchyForDisplay(doc, effectiveMode);
+    const next = computeSyncState(resolvedDoc, positionMs);
+    set({syncState: next, lastPositionMs: positionMs});
   },
 
-  setDocument: doc =>
+  recomputeForMode: (mode, overridePositionMs) => {
+    const doc = get().document;
+    const pos = overridePositionMs ?? get().lastPositionMs;
+    const {resolvedDoc} = resolveLyricsHierarchyForDisplay(doc, mode);
+    const next = computeSyncState(resolvedDoc, pos);
+    set({syncState: next, lastPositionMs: pos});
+  },
+
+  setDocument: (doc, mode) => {
+    const effectiveMode = mode ?? useSettingsStore.getState().lyricsDisplayMode ?? 'word';
+    const pos = get().lastPositionMs;
+    const {resolvedDoc} = resolveLyricsHierarchyForDisplay(doc, effectiveMode);
     set({
       document: doc,
-      syncState: EMPTY_SYNC,
+      syncState: doc && pos > 0 ? computeSyncState(resolvedDoc, pos) : EMPTY_SYNC,
       searchStatus: doc ? 'ready' : 'idle',
       error: null,
-    }),
+    });
+  },
 
   clear: () => {
     activeAbortController?.abort();
@@ -127,6 +153,7 @@ export const useLyricsStore = create<LyricsStore>((set, get) => ({
       fromCache: false,
       error: null,
       syncState: EMPTY_SYNC,
+      lastPositionMs: 0,
       lastTrackSignature: null,
     });
   },

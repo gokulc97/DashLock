@@ -19,6 +19,8 @@ export type LyricsPresentationStyle =
   | 'floating'
   | 'fullscreen_immersive';
 
+export type LyricsDisplayMode = 'line' | 'word' | 'syllable' | 'phoneme';
+
 export type ClockFaceStyle = 'digital' | 'analog' | 'flip' | 'minimal';
 
 export type DashboardLayoutMode =

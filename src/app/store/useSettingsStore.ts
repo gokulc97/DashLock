@@ -3,6 +3,7 @@ import {
   ClockFaceStyle,
   DashboardLayoutMode,
   DashboardProfile,
+  LyricsDisplayMode,
   LyricsPresentationStyle,
   LyricsStyleSettings,
   OnMusicStopBehavior,
@@ -60,6 +61,7 @@ interface PersistedSettings {
   profiles: DashboardProfile[];
   lyricsStyle: LyricsStyleSettings;
   lyricsPresentation: LyricsPresentationStyle;
+  lyricsDisplayMode: LyricsDisplayMode;
   clockStyle: ClockFaceStyle;
   layoutMode: DashboardLayoutMode;
   visualEffects: VisualEffectsSettings;
@@ -101,6 +103,7 @@ const initialPersisted: PersistedSettings = readJsonStorage<PersistedSettings>(S
   profiles: DEFAULT_PROFILES,
   lyricsStyle: DEFAULT_LYRICS_STYLE,
   lyricsPresentation: 'apple_music',
+  lyricsDisplayMode: 'word',
   clockStyle: 'minimal',
   layoutMode: 'music_clock',
   visualEffects: DEFAULT_VISUAL_EFFECTS,
@@ -261,6 +264,7 @@ function extractPersisted(s: SettingsStore): PersistedSettings {
     profiles: s.profiles,
     lyricsStyle: s.lyricsStyle,
     lyricsPresentation: s.lyricsPresentation,
+    lyricsDisplayMode: s.lyricsDisplayMode,
     clockStyle: s.clockStyle,
     layoutMode: s.layoutMode,
     visualEffects: s.visualEffects,

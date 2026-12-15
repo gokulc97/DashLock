@@ -1,5 +1,6 @@
 import {
   LyricLine,
+  LyricPhoneme,
   LyricsDocument,
   LyricSyllable,
   LyricWord,
@@ -116,9 +117,23 @@ export function fromLyricsDocumentToCanonical(
         startMs: Math.max(0, Math.round(s.startTimeMs)),
         endMs: Math.max(0, Math.round(s.endTimeMs)),
         stress: 'none',
-        timingOrigin: s.source === 'native' ? 'provider' : s.source === 'aligned' ? 'aligned' : origin,
+        timingOrigin:
+          s.timingOrigin ??
+          (s.source === 'native' ? 'provider' : s.source === 'aligned' ? 'aligned' : origin),
         confidence: s.confidence ?? null,
-        phonemes: [],
+        needsReview: s.needsReview,
+        phonemes: (s.phonemes ?? []).map((p, pIdx) => ({
+          id: p.id ?? createStableId('phn'),
+          sequence: pIdx + 1,
+          symbol: p.symbol,
+          ipa: p.ipa,
+          type: p.type,
+          startMs: Math.max(0, Math.round(p.startTimeMs)),
+          endMs: Math.max(0, Math.round(p.endTimeMs)),
+          timingOrigin: p.timingOrigin ?? origin,
+          confidence: p.confidence ?? null,
+          needsReview: p.needsReview,
+        })),
       }));
 
       return {
@@ -127,14 +142,15 @@ export function fromLyricsDocumentToCanonical(
         text: w.text,
         startMs: Math.max(0, Math.round(w.startTimeMs)),
         endMs: Math.max(0, Math.round(w.endTimeMs)),
-        timingOrigin: origin,
-        confidence: doc.alignmentConfidence ?? doc.confidence ?? null,
+        timingOrigin: w.timingOrigin ?? origin,
+        confidence: w.confidence !== undefined ? w.confidence : (doc.alignmentConfidence ?? doc.confidence ?? null),
+        needsReview: w.needsReview,
         syllables,
       };
     });
 
     const lineOrigin: TimingOrigin =
-      line.endTimeMs > line.startTimeMs && doc.syncLevel !== 'plain' ? origin : 'none';
+      line.timingOrigin ?? (line.endTimeMs > line.startTimeMs && doc.syncLevel !== 'plain' ? origin : 'none');
 
     return {
       id: line.id ?? createStableId('line'),
@@ -213,19 +229,38 @@ export function fromCanonicalToLyricsDocument(canonical: CanonicalLyricsDocument
         ? l.words.map(w => {
             const syllables: LyricSyllable[] | undefined =
               w.syllables.length > 0
-                ? w.syllables.map(s => ({
-                    id: s.id,
-                    text: s.text,
-                    startTimeMs: s.startMs,
-                    endTimeMs: s.endMs,
-                    confidence: s.confidence ?? 0.7,
-                    source:
-                      s.timingOrigin === 'provider' || s.timingOrigin === 'manually_verified'
-                        ? 'native'
-                        : s.timingOrigin === 'aligned'
-                        ? 'aligned'
-                        : 'estimated',
-                  }))
+                ? w.syllables.map(s => {
+                    const phonemes: LyricPhoneme[] | undefined =
+                      s.phonemes.length > 0
+                        ? s.phonemes.map(p => ({
+                            id: p.id,
+                            symbol: p.symbol,
+                            ipa: p.ipa,
+                            type: p.type,
+                            startTimeMs: p.startMs,
+                            endTimeMs: p.endMs,
+                            timingOrigin: p.timingOrigin,
+                            confidence: p.confidence,
+                            needsReview: p.needsReview,
+                          }))
+                        : undefined;
+                    return {
+                      id: s.id,
+                      text: s.text,
+                      startTimeMs: s.startMs,
+                      endTimeMs: s.endMs,
+                      confidence: s.confidence,
+                      source:
+                        s.timingOrigin === 'provider' || s.timingOrigin === 'manually_verified'
+                          ? 'native'
+                          : s.timingOrigin === 'aligned'
+                          ? 'aligned'
+                          : 'estimated',
+                      timingOrigin: s.timingOrigin,
+                      needsReview: s.needsReview,
+                      phonemes,
+                    };
+                  })
                 : undefined;
 
             return {
@@ -233,6 +268,9 @@ export function fromCanonicalToLyricsDocument(canonical: CanonicalLyricsDocument
               text: w.text,
               startTimeMs: w.startMs,
               endTimeMs: w.endMs,
+              timingOrigin: w.timingOrigin,
+              confidence: w.confidence,
+              needsReview: w.needsReview,
               syllables,
             };
           })
@@ -244,6 +282,7 @@ export function fromCanonicalToLyricsDocument(canonical: CanonicalLyricsDocument
       text: l.text,
       startTimeMs: l.startMs,
       endTimeMs: l.endMs,
+      timingOrigin: l.timingOrigin,
       confidence: l.confidence ?? undefined,
       isInstrumental: l.isInstrumental,
       isBackgroundVocal: l.isBackgroundVocal,

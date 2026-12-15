@@ -26,8 +26,8 @@ function binarySearchByTime<T extends {startTimeMs: number; endTimeMs: number}>(
 }
 
 /**
- * Computes active line, word, and syllable indices + normalized progress (0..1)
- * strictly from real timestamps present in the LyricsDocument.
+ * Computes active line, word, syllable, and phoneme indices + normalized progress (0..1)
+ * from timestamps present in the LyricsDocument.
  */
 export function computeSyncState(doc: LyricsDocument | null, positionMs: number): ActiveSyncState {
   if (!doc || doc.lines.length === 0 || doc.syncLevel === 'plain') {
@@ -35,9 +35,11 @@ export function computeSyncState(doc: LyricsDocument | null, positionMs: number)
       lineIndex: -1,
       wordIndex: -1,
       syllableIndex: -1,
+      phonemeIndex: -1,
       lineProgress: 0,
       wordProgress: 0,
       syllableProgress: 0,
+      phonemeProgress: 0,
     };
   }
 
@@ -47,9 +49,11 @@ export function computeSyncState(doc: LyricsDocument | null, positionMs: number)
       lineIndex: -1,
       wordIndex: -1,
       syllableIndex: -1,
+      phonemeIndex: -1,
       lineProgress: 0,
       wordProgress: 0,
       syllableProgress: 0,
+      phonemeProgress: 0,
     };
   }
 
@@ -62,9 +66,25 @@ export function computeSyncState(doc: LyricsDocument | null, positionMs: number)
       lineIndex,
       wordIndex: -1,
       syllableIndex: -1,
+      phonemeIndex: -1,
       lineProgress,
       wordProgress: 0,
       syllableProgress: 0,
+      phonemeProgress: 0,
+    };
+  }
+
+  // After a line finishes (during an inter-line gap), treat all its words as completed
+  if (line.endTimeMs > line.startTimeMs && positionMs >= line.endTimeMs) {
+    return {
+      lineIndex,
+      wordIndex: line.words.length,
+      syllableIndex: -1,
+      phonemeIndex: -1,
+      lineProgress: 1,
+      wordProgress: 1,
+      syllableProgress: 1,
+      phonemeProgress: 1,
     };
   }
 
@@ -74,9 +94,11 @@ export function computeSyncState(doc: LyricsDocument | null, positionMs: number)
       lineIndex,
       wordIndex: -1,
       syllableIndex: -1,
+      phonemeIndex: -1,
       lineProgress,
       wordProgress: 0,
       syllableProgress: 0,
+      phonemeProgress: 0,
     };
   }
 
@@ -89,9 +111,11 @@ export function computeSyncState(doc: LyricsDocument | null, positionMs: number)
       lineIndex,
       wordIndex,
       syllableIndex: -1,
+      phonemeIndex: -1,
       lineProgress,
       wordProgress,
       syllableProgress: 0,
+      phonemeProgress: 0,
     };
   }
 
@@ -101,9 +125,11 @@ export function computeSyncState(doc: LyricsDocument | null, positionMs: number)
       lineIndex,
       wordIndex,
       syllableIndex: -1,
+      phonemeIndex: -1,
       lineProgress,
       wordProgress,
       syllableProgress: 0,
+      phonemeProgress: 0,
     };
   }
 
@@ -111,12 +137,45 @@ export function computeSyncState(doc: LyricsDocument | null, positionMs: number)
   const sylDuration = Math.max(1, syllable.endTimeMs - syllable.startTimeMs);
   const syllableProgress = clamp01((positionMs - syllable.startTimeMs) / sylDuration);
 
+  if (!syllable.phonemes || syllable.phonemes.length === 0) {
+    return {
+      lineIndex,
+      wordIndex,
+      syllableIndex,
+      phonemeIndex: -1,
+      lineProgress,
+      wordProgress,
+      syllableProgress,
+      phonemeProgress: 0,
+    };
+  }
+
+  const phonemeIndex = binarySearchByTime(syllable.phonemes, positionMs);
+  if (phonemeIndex < 0) {
+    return {
+      lineIndex,
+      wordIndex,
+      syllableIndex,
+      phonemeIndex: -1,
+      lineProgress,
+      wordProgress,
+      syllableProgress,
+      phonemeProgress: 0,
+    };
+  }
+
+  const phoneme = syllable.phonemes[phonemeIndex]!;
+  const phnDuration = Math.max(1, phoneme.endTimeMs - phoneme.startTimeMs);
+  const phonemeProgress = clamp01((positionMs - phoneme.startTimeMs) / phnDuration);
+
   return {
     lineIndex,
     wordIndex,
     syllableIndex,
+    phonemeIndex,
     lineProgress,
     wordProgress,
     syllableProgress,
+    phonemeProgress,
   };
 }

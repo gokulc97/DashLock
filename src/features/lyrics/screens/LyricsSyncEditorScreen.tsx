@@ -394,13 +394,18 @@ export const LyricsSyncEditorScreen: React.FC<Props> = ({navigation, route}) => 
                       styles.tokenChip,
                       {
                         backgroundColor: active ? theme.accent : theme.surfaceElevated,
-                        borderColor: w.timingOrigin === 'estimated' ? theme.warning : theme.success,
+                        borderColor: w.needsReview
+                          ? theme.danger
+                          : w.timingOrigin === 'estimated'
+                          ? theme.warning
+                          : theme.success,
                       },
                     ]}>
                     <Text style={{color: active ? '#FFFFFF' : theme.textPrimary, fontWeight: '700', fontSize: 13}}>
                       {w.text}
                     </Text>
-                    <Text style={{color: active ? '#FFFFFF' : theme.textMuted, fontSize: 9}}>
+                    <Text style={{color: active ? '#FFFFFF' : w.needsReview ? theme.warning : theme.textMuted, fontSize: 9}}>
+                      {w.needsReview ? 'Review · ' : ''}
                       {w.startMs}-{w.endMs}
                     </Text>
                   </Pressable>
@@ -462,14 +467,18 @@ export const LyricsSyncEditorScreen: React.FC<Props> = ({navigation, route}) => 
                       styles.tokenChip,
                       {
                         backgroundColor: active ? theme.accent : theme.surfaceElevated,
-                        borderColor: s.timingOrigin === 'estimated' ? theme.warning : theme.success,
+                        borderColor: s.needsReview
+                          ? theme.danger
+                          : s.timingOrigin === 'estimated'
+                          ? theme.warning
+                          : theme.success,
                       },
                     ]}>
                     <Text style={{color: active ? '#FFFFFF' : theme.textPrimary, fontWeight: '800', fontSize: 13}}>
                       {s.text}
                     </Text>
-                    <Text style={{color: active ? '#FFFFFF' : theme.textMuted, fontSize: 9}}>
-                      #{sIdx + 1} · {s.startMs}-{s.endMs}
+                    <Text style={{color: active ? '#FFFFFF' : s.needsReview ? theme.warning : theme.textMuted, fontSize: 9}}>
+                      {s.needsReview ? 'Review · ' : ''}#{sIdx + 1} · {s.startMs}-{s.endMs}
                     </Text>
                   </Pressable>
                 );

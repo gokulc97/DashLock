@@ -34,6 +34,7 @@ export interface CanonicalPhoneme {
   endMs: number;
   timingOrigin: TimingOrigin;
   confidence: number | null;
+  needsReview?: boolean;
 }
 
 export interface CanonicalSyllable {
@@ -45,6 +46,7 @@ export interface CanonicalSyllable {
   stress: SyllableStress;
   timingOrigin: TimingOrigin;
   confidence: number | null;
+  needsReview?: boolean;
   phonemes: CanonicalPhoneme[];
 }
 
@@ -56,6 +58,7 @@ export interface CanonicalWord {
   endMs: number;
   timingOrigin: TimingOrigin;
   confidence: number | null;
+  needsReview?: boolean;
   syllables: CanonicalSyllable[];
 }
 

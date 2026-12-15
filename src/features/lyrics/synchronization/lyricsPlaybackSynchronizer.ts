@@ -1,4 +1,6 @@
+import {LyricsDisplayMode} from '@/core/types';
 import {ActiveSyncState, LyricsDocument} from '../models/lyrics';
+import {resolveLyricsHierarchyForDisplay} from './lyricsHierarchyResolver';
 import {computeSyncState} from './syncEngine';
 
 export interface PlaybackClockSnapshot {
@@ -36,12 +38,24 @@ export class LyricsPlaybackSynchronizer {
 
     // Quantize progress to 5% steps to prevent redundant React state updates at 60Hz
     const qLine = Math.round(syncState.lineProgress * 20);
+    const qWord = Math.round(syncState.wordProgress * 20);
     const qSyl = Math.round(syncState.syllableProgress * 20);
-    const sig = `${syncState.lineIndex}:${syncState.wordIndex}:${syncState.syllableIndex}:${qLine}:${qSyl}`;
+    const qPhn = Math.round(syncState.phonemeProgress * 20);
+    const sig = `${syncState.lineIndex}:${syncState.wordIndex}:${syncState.syllableIndex}:${syncState.phonemeIndex}:${qLine}:${qWord}:${qSyl}:${qPhn}`;
     const changed = sig !== this.lastSignature;
     if (changed) this.lastSignature = sig;
 
     return {positionMs, syncState, changed};
+  }
+
+  evaluateForMode(
+    doc: LyricsDocument | null,
+    mode: LyricsDisplayMode,
+    snapshot: PlaybackClockSnapshot,
+    nowMs = Date.now(),
+  ): {positionMs: number; syncState: ActiveSyncState; changed: boolean} {
+    const {resolvedDoc} = resolveLyricsHierarchyForDisplay(doc, mode);
+    return this.evaluate(resolvedDoc, snapshot, nowMs);
   }
 
   reset(): void {

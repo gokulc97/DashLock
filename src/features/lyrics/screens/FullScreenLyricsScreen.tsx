@@ -1,4 +1,4 @@
-import React from 'react';
+import React, {useMemo} from 'react';
 import {Pressable, StyleSheet, Text, View} from 'react-native';
 import {NativeStackScreenProps} from '@react-navigation/native-stack';
 import {RootStackParamList} from '@/app/navigation/types';
@@ -7,9 +7,11 @@ import {useMusicStore} from '@/app/store/useMusicStore';
 import {useSettingsStore} from '@/app/store/useSettingsStore';
 import {useTheme} from '@/core/theme/ThemeContext';
 import {spacing} from '@/core/theme/tokens';
-import {LyricsPresentationStyle} from '@/core/types';
+import {LyricsDisplayMode, LyricsPresentationStyle} from '@/core/types';
 import {MusicVisualEffectsLayer} from '@/features/standby/components/MusicVisualEffectsLayer';
+import {SyncLevelSelector} from '../components/SyncLevelSelector';
 import {SynchronizedLyricsView} from '../components/SynchronizedLyricsView';
+import {resolveLyricsHierarchyForDisplay} from '../synchronization/lyricsHierarchyResolver';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'FullScreenLyrics'>;
 
@@ -30,7 +32,18 @@ export const FullScreenLyricsScreen: React.FC<Props> = ({navigation}) => {
   const error = useLyricsStore(s => s.error);
   const lyricsStyle = useSettingsStore(s => s.lyricsStyle);
   const presentation = useSettingsStore(s => s.lyricsPresentation);
+  const displayMode = useSettingsStore(s => s.lyricsDisplayMode);
   const updateSettings = useSettingsStore(s => s.updateSettings);
+
+  const resolved = useMemo(
+    () => resolveLyricsHierarchyForDisplay(document, displayMode),
+    [document, displayMode],
+  );
+
+  const handleModeChange = (nextMode: LyricsDisplayMode) => {
+    updateSettings({lyricsDisplayMode: nextMode});
+    useLyricsStore.getState().recomputeForMode(nextMode);
+  };
 
   return (
     <View style={[styles.container, {backgroundColor: theme.background}]}>
@@ -61,6 +74,14 @@ export const FullScreenLyricsScreen: React.FC<Props> = ({navigation}) => {
       </View>
 
       <View style={styles.styleBar}>
+        <SyncLevelSelector
+          mode={displayMode}
+          onChange={handleModeChange}
+          isEstimated={resolved.hasEstimatedTimings}
+        />
+      </View>
+
+      <View style={styles.styleBar}>
         {STYLES_LIST.map(st => {
           const active = presentation === st.id;
           return (
@@ -84,6 +105,7 @@ export const FullScreenLyricsScreen: React.FC<Props> = ({navigation}) => {
         syncState={syncState}
         styleSettings={lyricsStyle}
         presentation={presentation}
+        displayMode={displayMode}
         isLoading={isLoading}
         error={error}
       />

@@ -120,17 +120,21 @@ export function useStandByLifecycle(): void {
       const music = useMusicStore.getState();
       if (music.session?.isPlaying) {
         music.tickPosition();
-        const offset = useSettingsStore.getState().lyricsSyncOffsetMs;
+        const {lyricsSyncOffsetMs, lyricsDisplayMode} = useSettingsStore.getState();
         const lyricsState = useLyricsStore.getState();
-        const evalRes = lyricsPlaybackSynchronizer.evaluate(lyricsState.document, {
-          positionMs: music.session.positionMs,
-          isPlaying: music.session.isPlaying,
-          playbackSpeed: music.session.playbackSpeed,
-          updatedAt: music.session.updatedAt,
-          syncOffsetMs: offset,
-        });
+        const evalRes = lyricsPlaybackSynchronizer.evaluateForMode(
+          lyricsState.document,
+          lyricsDisplayMode,
+          {
+            positionMs: music.session.positionMs,
+            isPlaying: music.session.isPlaying,
+            playbackSpeed: music.session.playbackSpeed,
+            updatedAt: music.session.updatedAt,
+            syncOffsetMs: lyricsSyncOffsetMs,
+          },
+        );
         if (evalRes.changed) {
-          lyricsState.updatePosition(evalRes.positionMs);
+          lyricsState.updatePosition(evalRes.positionMs, lyricsDisplayMode);
         }
       }
     }, 100);

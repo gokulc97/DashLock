@@ -40,7 +40,9 @@ export async function initializeMusicSessionBridge(): Promise<() => void> {
 
   const initial = await DashLockNative.getCurrentMusicSession();
   if (initial) {
+    const {lyricsSyncOffsetMs, lyricsDisplayMode} = useSettingsStore.getState();
     useMusicStore.getState().setSession(initial);
+    useLyricsStore.getState().updatePosition(initial.positionMs + lyricsSyncOffsetMs, lyricsDisplayMode);
     triggerAutoLyricsIfEnabled(initial);
   }
 
@@ -52,8 +54,11 @@ export async function initializeMusicSessionBridge(): Promise<() => void> {
       return;
     }
 
+    const {lyricsSyncOffsetMs, lyricsDisplayMode} = useSettingsStore.getState();
     const prevKey = prev ? `${prev.artist.trim().toLowerCase()}::${prev.title.trim().toLowerCase()}` : '';
     const nextKey = `${session.artist.trim().toLowerCase()}::${session.title.trim().toLowerCase()}`;
+
+    useLyricsStore.getState().updatePosition(session.positionMs + lyricsSyncOffsetMs, lyricsDisplayMode);
 
     if (prevKey !== nextKey) {
       triggerAutoLyricsIfEnabled(session);

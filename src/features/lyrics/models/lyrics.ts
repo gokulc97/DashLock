@@ -2,15 +2,39 @@ export type SyncLevel = 'syllable' | 'character' | 'word' | 'line' | 'plain';
 
 export type TimingSource = 'native' | 'aligned' | 'estimated' | 'none';
 
+export type TimingProvenance =
+  | 'none'
+  | 'provider'
+  | 'estimated'
+  | 'aligned'
+  | 'manually_verified';
+
+export type PhonemeUnitType = 'vowel' | 'consonant' | 'diphthong' | 'long_vowel';
+
 export type ConfidenceCategory = 'High' | 'Medium' | 'Low';
+
+export interface LyricPhoneme {
+  id?: string;
+  symbol: string;
+  ipa: string;
+  type: PhonemeUnitType;
+  startTimeMs: number;
+  endTimeMs: number;
+  timingOrigin?: TimingProvenance;
+  confidence?: number | null;
+  needsReview?: boolean;
+}
 
 export interface LyricSyllable {
   id?: string;
   text: string;
   startTimeMs: number;
   endTimeMs: number;
-  confidence: number;
+  confidence: number | null;
   source?: 'native' | 'aligned' | 'estimated';
+  timingOrigin?: TimingProvenance;
+  needsReview?: boolean;
+  phonemes?: LyricPhoneme[];
 }
 
 export interface LyricWord {
@@ -18,6 +42,9 @@ export interface LyricWord {
   text: string;
   startTimeMs: number;
   endTimeMs: number;
+  timingOrigin?: TimingProvenance;
+  confidence?: number | null;
+  needsReview?: boolean;
   syllables?: LyricSyllable[];
 }
 
@@ -27,7 +54,9 @@ export interface LyricLine {
   text: string;
   startTimeMs: number;
   endTimeMs: number;
+  timingOrigin?: TimingProvenance;
   confidence?: number;
+  needsReview?: boolean;
   isInstrumental?: boolean;
   isBackgroundVocal?: boolean;
   words?: LyricWord[];
@@ -89,7 +118,9 @@ export interface ActiveSyncState {
   lineIndex: number;
   wordIndex: number;
   syllableIndex: number;
+  phonemeIndex: number;
   lineProgress: number; // 0..1
   wordProgress: number; // 0..1
   syllableProgress: number; // 0..1
+  phonemeProgress: number; // 0..1
 }

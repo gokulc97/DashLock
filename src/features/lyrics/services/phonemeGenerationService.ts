@@ -4,8 +4,9 @@ import {
   createStableId,
   PhonemeType,
 } from '../canonical/canonicalSchema';
+import {allocateProportionalTimings} from '../synchronization/timingAllocator';
 
-interface PhonemeUnit {
+export interface PhonemeUnit {
   symbol: string;
   ipa: string;
   type: PhonemeType;
@@ -103,8 +104,13 @@ const TAMIL_MAP: Record<string, PhonemeUnit> = {
   '\u0BCC': {symbol: 'aʊ', ipa: 'aʊ', type: 'diphthong'},
 };
 
-function textToPhonemeUnits(text: string, language: string): PhonemeUnit[] {
+export function textToPhonemeUnits(text: string, language: string): PhonemeUnit[] {
   const units: PhonemeUnit[] = [];
+
+  // Skip pure punctuation / instrumental tokens without inventing fake IPA phonemes
+  if (/^[\p{P}\p{S}\s]+$/u.test(text)) {
+    return [];
+  }
 
   // Tamil / Indic script handling
   if (language.startsWith('ta') || /[\u0B80-\u0BFF]/.test(text)) {
@@ -164,22 +170,25 @@ export function generateEstimatedPhonemes(
   language: string,
 ): CanonicalPhoneme[] {
   const units = textToPhonemeUnits(syllable.text, language);
+  if (units.length === 0) return [];
   const start = Math.max(0, Math.round(syllable.startMs));
   const end = Math.max(start + units.length * 10, Math.round(syllable.endMs));
-  const dur = end - start;
-  const step = dur / units.length;
+  const intervals = allocateProportionalTimings(
+    units.map(() => 1),
+    start,
+    end,
+  );
 
   return units.map((u, idx) => {
-    const pStart = Math.round(start + idx * step);
-    const pEnd = idx === units.length - 1 ? end : Math.max(pStart + 10, Math.round(start + (idx + 1) * step));
+    const slot = intervals[idx]!;
     return {
       id: createStableId('phn'),
       sequence: idx + 1,
       symbol: u.symbol,
       ipa: u.ipa,
       type: u.type,
-      startMs: pStart,
-      endMs: pEnd,
+      startMs: slot.startTimeMs,
+      endMs: slot.endTimeMs,
       timingOrigin: 'estimated',
       confidence: null,
     };
