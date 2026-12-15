@@ -139,6 +139,59 @@ export const DashLockNative: DashLockNativeInterface & {
       ? nativeModule.setForegroundServiceEnabled(enabled)
       : mockBridge.setForegroundServiceEnabled(),
 
+  saveLyricsJson: (category, artist, songTitle, customFilename, jsonContent) =>
+    isNativeAvailable && nativeModule
+      ? nativeModule.saveLyricsJson(category, artist, songTitle, customFilename, jsonContent)
+      : mockBridge.saveLyricsJson(category, artist, songTitle, customFilename, jsonContent),
+
+  checkLyricsFileExists: (category, artist, songTitle, customFilename) =>
+    isNativeAvailable && nativeModule
+      ? nativeModule.checkLyricsFileExists(category, artist, songTitle, customFilename)
+      : mockBridge.checkLyricsFileExists(category, artist, songTitle, customFilename),
+
+  listLocalLyrics: () =>
+    isNativeAvailable && nativeModule ? nativeModule.listLocalLyrics() : mockBridge.listLocalLyrics(),
+
+  readLyricsJson: filePath =>
+    isNativeAvailable && nativeModule
+      ? nativeModule.readLyricsJson(filePath)
+      : mockBridge.readLyricsJson(filePath),
+
+  deleteLyricsJson: filePath =>
+    isNativeAvailable && nativeModule
+      ? nativeModule.deleteLyricsJson(filePath)
+      : mockBridge.deleteLyricsJson(filePath),
+
+  renameLyricsJson: (filePath, newFilename) =>
+    isNativeAvailable && nativeModule
+      ? nativeModule.renameLyricsJson(filePath, newFilename)
+      : mockBridge.renameLyricsJson(filePath, newFilename),
+
+  exportLyricsWithSaf: (suggestedFilename, jsonContent) =>
+    isNativeAvailable && nativeModule
+      ? nativeModule.exportLyricsWithSaf(suggestedFilename, jsonContent)
+      : mockBridge.exportLyricsWithSaf(suggestedFilename, jsonContent),
+
+  importLyricsWithSaf: () =>
+    isNativeAvailable && nativeModule
+      ? nativeModule.importLyricsWithSaf()
+      : mockBridge.importLyricsWithSaf(),
+
+  pickLocalAudioWithSaf: () =>
+    isNativeAvailable && nativeModule
+      ? nativeModule.pickLocalAudioWithSaf()
+      : mockBridge.pickLocalAudioWithSaf(),
+
+  localAudioControl: (action, value = 0) =>
+    isNativeAvailable && nativeModule
+      ? nativeModule.localAudioControl(action, value)
+      : mockBridge.localAudioControl(action, value),
+
+  getLocalAudioState: () =>
+    isNativeAvailable && nativeModule
+      ? nativeModule.getLocalAudioState()
+      : mockBridge.getLocalAudioState(),
+
   onMusicSessionChanged(cb) {
     if (emitter) {
       const sub = emitter.addListener('MusicSessionChanged', cb);

@@ -140,6 +140,42 @@ export type MediaTransportAction =
   | 'seekForward'
   | 'seekBackward';
 
+export interface LocalLyricsFileResult {
+  filePath: string;
+  filename: string;
+  category?: string;
+}
+
+export interface LocalLyricsIndexNative {
+  documentId: string;
+  filePath: string;
+  category: 'Downloads' | 'Created' | 'Exports';
+  filename: string;
+  title: string;
+  artist: string;
+  album: string;
+  provider: string;
+  syncStatus: string;
+  hasEstimatedTiming: boolean;
+  hasVerifiedTiming: boolean;
+  updatedAt: string;
+}
+
+export interface LocalAudioLoadedPayload {
+  uri: string;
+  durationMs: number;
+  peaks: number[];
+}
+
+export interface LocalAudioStatePayload {
+  loaded: boolean;
+  uri: string | null;
+  isPlaying: boolean;
+  positionMs: number;
+  durationMs: number;
+  speed: number;
+}
+
 export interface DashLockNativeInterface {
   startMonitoring(): Promise<boolean>;
   stopMonitoring(): Promise<boolean>;
@@ -169,4 +205,29 @@ export interface DashLockNativeInterface {
   setForceLandscape(force: boolean): Promise<boolean>;
   setKeepScreenAwake(keepAwake: boolean): Promise<boolean>;
   setForegroundServiceEnabled(enabled: boolean): Promise<boolean>;
+  saveLyricsJson(
+    category: 'Downloads' | 'Created' | 'Exports',
+    artist: string,
+    songTitle: string,
+    customFilename: string | null,
+    jsonContent: string,
+  ): Promise<LocalLyricsFileResult>;
+  checkLyricsFileExists(
+    category: 'Downloads' | 'Created' | 'Exports',
+    artist: string,
+    songTitle: string,
+    customFilename: string | null,
+  ): Promise<boolean>;
+  listLocalLyrics(): Promise<LocalLyricsIndexNative[]>;
+  readLyricsJson(filePath: string): Promise<string | null>;
+  deleteLyricsJson(filePath: string): Promise<boolean>;
+  renameLyricsJson(filePath: string, newFilename: string): Promise<LocalLyricsFileResult | null>;
+  exportLyricsWithSaf(suggestedFilename: string, jsonContent: string): Promise<string | null>;
+  importLyricsWithSaf(): Promise<string | null>;
+  pickLocalAudioWithSaf(): Promise<LocalAudioLoadedPayload | null>;
+  localAudioControl(
+    action: 'play' | 'pause' | 'seekTo' | 'speed' | 'release',
+    value?: number,
+  ): Promise<LocalAudioStatePayload>;
+  getLocalAudioState(): Promise<LocalAudioStatePayload>;
 }

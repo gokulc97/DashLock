@@ -48,6 +48,8 @@ export const HomeDashboardScreen: React.FC<Props> = ({navigation}) => {
     {label: 'Full Music Player', route: 'FullScreenMusicPlayer'},
     {label: 'Full Lyrics', route: 'FullScreenLyrics'},
     {label: 'Search Lyrics', route: 'LyricsSearch'},
+    {label: 'Lyrics Library', route: 'LyricsLibrary'},
+    {label: 'Create Lyrics', route: 'CreateLyrics'},
     {label: 'Lyrics Details', route: 'LyricsDetails'},
     {label: 'Lyrics Studio', route: 'LyricsAnimationStudio'},
     {label: 'Theme Studio', route: 'ThemeStudio'},

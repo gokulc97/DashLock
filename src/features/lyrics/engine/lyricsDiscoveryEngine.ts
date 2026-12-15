@@ -154,7 +154,7 @@ export class LyricsDiscoveryEngine {
     return [];
   }
 
-  private materializeAndValidate(
+  materializeAndValidate(
     candidate: LyricsProviderCandidate,
     confidence: number,
     fallbackDurationMs: number,

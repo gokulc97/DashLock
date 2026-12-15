@@ -1,5 +1,9 @@
 import {
   DashLockNativeInterface,
+  LocalAudioLoadedPayload,
+  LocalAudioStatePayload,
+  LocalLyricsFileResult,
+  LocalLyricsIndexNative,
   MediaTransportAction,
   NativeAudioOutput,
   NativeChargingState,
@@ -60,6 +64,15 @@ export class MockDashLockNativeBridge implements DashLockNativeInterface {
     batteryOptimizationExempt: false,
     overlayPermission: false,
     fullScreenIntent: true,
+  };
+  private mockFiles = new Map<string, string>();
+  private mockAudioState: LocalAudioStatePayload = {
+    loaded: false,
+    uri: null,
+    isPlaying: false,
+    positionMs: 0,
+    durationMs: 0,
+    speed: 1,
   };
 
   async startMonitoring(): Promise<boolean> {
@@ -199,6 +212,121 @@ export class MockDashLockNativeBridge implements DashLockNativeInterface {
 
   async setForegroundServiceEnabled(): Promise<boolean> {
     return true;
+  }
+
+  async saveLyricsJson(
+    category: 'Downloads' | 'Created' | 'Exports',
+    artist: string,
+    songTitle: string,
+    customFilename: string | null,
+    jsonContent: string,
+  ): Promise<LocalLyricsFileResult> {
+    const base = customFilename?.trim() || songTitle.trim() || 'Untitled';
+    const filename = base.toLowerCase().endsWith('.json') ? base : `${base}.json`;
+    const filePath = `Dashlock/Lyrics/${category}/${artist || 'Unknown Artist'}/${filename}`;
+    this.mockFiles.set(filePath, jsonContent);
+    return {filePath, filename, category};
+  }
+
+  async checkLyricsFileExists(
+    category: 'Downloads' | 'Created' | 'Exports',
+    artist: string,
+    songTitle: string,
+    customFilename: string | null,
+  ): Promise<boolean> {
+    const base = customFilename?.trim() || songTitle.trim() || 'Untitled';
+    const filename = base.toLowerCase().endsWith('.json') ? base : `${base}.json`;
+    const filePath = `Dashlock/Lyrics/${category}/${artist || 'Unknown Artist'}/${filename}`;
+    return this.mockFiles.has(filePath);
+  }
+
+  async listLocalLyrics(): Promise<LocalLyricsIndexNative[]> {
+    const list: LocalLyricsIndexNative[] = [];
+    this.mockFiles.forEach((raw, filePath) => {
+      try {
+        const parsed = JSON.parse(raw) as {
+          documentId?: string;
+          metadata?: {title?: string; artist?: string; album?: string; provider?: string; updatedAt?: string};
+          sync?: {status?: string; timingSource?: string};
+        };
+        const parts = filePath.split('/');
+        const category = (parts[2] as 'Downloads' | 'Created' | 'Exports') || 'Downloads';
+        const filename = parts[parts.length - 1] ?? 'lyrics.json';
+        const status = parsed.sync?.status ?? 'not_synchronized';
+        const timingSource = parsed.sync?.timingSource ?? 'none';
+        list.push({
+          documentId: parsed.documentId ?? filename,
+          filePath,
+          category,
+          filename,
+          title: parsed.metadata?.title ?? filename,
+          artist: parsed.metadata?.artist ?? 'Unknown',
+          album: parsed.metadata?.album ?? '',
+          provider: parsed.metadata?.provider ?? 'manual',
+          syncStatus: status,
+          hasEstimatedTiming: status.includes('estimated') || timingSource === 'estimated',
+          hasVerifiedTiming:
+            status.includes('verified') || timingSource === 'manually_verified' || timingSource === 'provider',
+          updatedAt: parsed.metadata?.updatedAt ?? '',
+        });
+      } catch {
+        // Ignore invalid mock entry
+      }
+    });
+    return list;
+  }
+
+  async readLyricsJson(filePath: string): Promise<string | null> {
+    return this.mockFiles.get(filePath) ?? null;
+  }
+
+  async deleteLyricsJson(filePath: string): Promise<boolean> {
+    return this.mockFiles.delete(filePath);
+  }
+
+  async renameLyricsJson(filePath: string, newFilename: string): Promise<LocalLyricsFileResult | null> {
+    const raw = this.mockFiles.get(filePath);
+    if (!raw) return null;
+    const parts = filePath.split('/');
+    const base = newFilename.replace(/\.json$/i, '').trim() || 'Lyrics';
+    const filename = `${base}.json`;
+    parts[parts.length - 1] = filename;
+    const nextPath = parts.join('/');
+    this.mockFiles.delete(filePath);
+    this.mockFiles.set(nextPath, raw);
+    return {filePath: nextPath, filename};
+  }
+
+  async exportLyricsWithSaf(suggestedFilename: string, jsonContent: string): Promise<string | null> {
+    const path = `content://mock-saf/${suggestedFilename}`;
+    this.mockFiles.set(path, jsonContent);
+    return path;
+  }
+
+  async importLyricsWithSaf(): Promise<string | null> {
+    return null;
+  }
+
+  async pickLocalAudioWithSaf(): Promise<LocalAudioLoadedPayload | null> {
+    return null;
+  }
+
+  async localAudioControl(
+    action: 'play' | 'pause' | 'seekTo' | 'speed' | 'release',
+    value = 0,
+  ): Promise<LocalAudioStatePayload> {
+    if (action === 'play') this.mockAudioState = {...this.mockAudioState, isPlaying: true};
+    if (action === 'pause') this.mockAudioState = {...this.mockAudioState, isPlaying: false};
+    if (action === 'seekTo') this.mockAudioState = {...this.mockAudioState, positionMs: Math.max(0, value)};
+    if (action === 'speed') this.mockAudioState = {...this.mockAudioState, speed: value};
+    if (action === 'release') {
+      this.mockAudioState = {loaded: false, uri: null, isPlaying: false, positionMs: 0, durationMs: 0, speed: 1};
+    }
+    return this.mockAudioState;
+  }
+
+  async getLocalAudioState(): Promise<LocalAudioStatePayload> {
+    return this.mockAudioState;
   }
 
   emitMusicSession(session: NativeMusicSession | null): void {

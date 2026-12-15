@@ -1,6 +1,7 @@
 package com.dashlock.native
 
 import android.Manifest
+import android.app.Activity
 import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
@@ -18,19 +19,29 @@ import androidx.core.content.ContextCompat
 import com.dashlock.MainActivity
 import com.facebook.react.bridge.*
 import com.facebook.react.modules.core.DeviceEventManagerModule
+import java.util.concurrent.Executors
 
 class DashLockNativeModule(private val reactContext: ReactApplicationContext) :
-    ReactContextBaseJavaModule(reactContext), LifecycleEventListener {
+    ReactContextBaseJavaModule(reactContext), LifecycleEventListener, ActivityEventListener {
 
     private var chargingReceiver: ChargingReceiver? = null
     private val mediaTracker = MediaSessionTracker.getInstance(reactContext)
     private val audioMonitor = AudioOutputMonitor.getInstance(reactContext)
     private val activationManager = StandByActivationManager.getInstance(reactContext)
+    private val lyricsStorage = LyricsFileStorageManager(reactContext)
+    private val localAudio = LocalAudioEngine(reactContext)
+    private val ioExecutor = Executors.newSingleThreadExecutor()
+
+    private var pendingSafExportPromise: Promise? = null
+    private var pendingSafExportContent: String? = null
+    private var pendingSafImportPromise: Promise? = null
+    private var pendingSafAudioPromise: Promise? = null
 
     override fun getName(): String = "DashLockNative"
 
     init {
         reactContext.addLifecycleEventListener(this)
+        reactContext.addActivityEventListener(this)
     }
 
     @ReactMethod
@@ -350,6 +361,199 @@ class DashLockNativeModule(private val reactContext: ReactApplicationContext) :
         promise.resolve(true)
     }
 
+    @ReactMethod
+    fun saveLyricsJson(
+        category: String,
+        artist: String,
+        songTitle: String,
+        customFilename: String?,
+        jsonContent: String,
+        promise: Promise
+    ) {
+        ioExecutor.execute {
+            try {
+                promise.resolve(lyricsStorage.saveLyricsJson(category, artist, songTitle, customFilename, jsonContent))
+            } catch (e: Exception) {
+                promise.reject("SAVE_LYRICS_ERROR", e.message, e)
+            }
+        }
+    }
+
+    @ReactMethod
+    fun checkLyricsFileExists(
+        category: String,
+        artist: String,
+        songTitle: String,
+        customFilename: String?,
+        promise: Promise
+    ) {
+        ioExecutor.execute {
+            promise.resolve(lyricsStorage.checkFileExists(category, artist, songTitle, customFilename))
+        }
+    }
+
+    @ReactMethod
+    fun listLocalLyrics(promise: Promise) {
+        ioExecutor.execute {
+            try {
+                promise.resolve(lyricsStorage.listAllLyricsFiles())
+            } catch (e: Exception) {
+                promise.reject("LIST_LYRICS_ERROR", e.message, e)
+            }
+        }
+    }
+
+    @ReactMethod
+    fun readLyricsJson(filePath: String, promise: Promise) {
+        ioExecutor.execute {
+            promise.resolve(lyricsStorage.readLyricsJson(filePath))
+        }
+    }
+
+    @ReactMethod
+    fun deleteLyricsJson(filePath: String, promise: Promise) {
+        ioExecutor.execute {
+            promise.resolve(lyricsStorage.deleteLyricsJson(filePath))
+        }
+    }
+
+    @ReactMethod
+    fun renameLyricsJson(filePath: String, newFilename: String, promise: Promise) {
+        ioExecutor.execute {
+            promise.resolve(lyricsStorage.renameLyricsJson(filePath, newFilename))
+        }
+    }
+
+    @ReactMethod
+    fun exportLyricsWithSaf(suggestedFilename: String, jsonContent: String, promise: Promise) {
+        val activity = reactContext.currentActivity
+        if (activity == null) {
+            promise.reject("NO_ACTIVITY", "No active Activity for SAF export")
+            return
+        }
+        pendingSafExportPromise = promise
+        pendingSafExportContent = jsonContent
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/json"
+            putExtra(Intent.EXTRA_TITLE, suggestedFilename)
+        }
+        activity.startActivityForResult(intent, REQ_SAF_EXPORT)
+    }
+
+    @ReactMethod
+    fun importLyricsWithSaf(promise: Promise) {
+        val activity = reactContext.currentActivity
+        if (activity == null) {
+            promise.reject("NO_ACTIVITY", "No active Activity for SAF import")
+            return
+        }
+        pendingSafImportPromise = promise
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/json", "text/plain"))
+        }
+        activity.startActivityForResult(intent, REQ_SAF_IMPORT)
+    }
+
+    @ReactMethod
+    fun pickLocalAudioWithSaf(promise: Promise) {
+        val activity = reactContext.currentActivity
+        if (activity == null) {
+            promise.reject("NO_ACTIVITY", "No active Activity for audio picker")
+            return
+        }
+        pendingSafAudioPromise = promise
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "audio/*"
+        }
+        activity.startActivityForResult(intent, REQ_SAF_AUDIO)
+    }
+
+    @ReactMethod
+    fun localAudioControl(action: String, value: Double, promise: Promise) {
+        try {
+            promise.resolve(localAudio.control(action, value))
+        } catch (e: Exception) {
+            promise.reject("LOCAL_AUDIO_ERROR", e.message, e)
+        }
+    }
+
+    @ReactMethod
+    fun getLocalAudioState(promise: Promise) {
+        promise.resolve(localAudio.getState())
+    }
+
+    override fun onActivityResult(activity: Activity?, requestCode: Int, resultCode: Int, data: Intent?) {
+        val uri: Uri? = data?.data
+        when (requestCode) {
+            REQ_SAF_EXPORT -> {
+                val p = pendingSafExportPromise
+                val content = pendingSafExportContent
+                pendingSafExportPromise = null
+                pendingSafExportContent = null
+                if (resultCode == Activity.RESULT_OK && uri != null && content != null) {
+                    ioExecutor.execute {
+                        try {
+                            reactContext.contentResolver.openOutputStream(uri)?.use { out ->
+                                out.write(content.toByteArray(Charsets.UTF_8))
+                            }
+                            p?.resolve(uri.toString())
+                        } catch (e: Exception) {
+                            p?.reject("SAF_EXPORT_WRITE_ERROR", e.message, e)
+                        }
+                    }
+                } else {
+                    p?.resolve(null)
+                }
+            }
+            REQ_SAF_IMPORT -> {
+                val p = pendingSafImportPromise
+                pendingSafImportPromise = null
+                if (resultCode == Activity.RESULT_OK && uri != null) {
+                    ioExecutor.execute {
+                        try {
+                            val text = reactContext.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                            p?.resolve(text)
+                        } catch (e: Exception) {
+                            p?.reject("SAF_IMPORT_READ_ERROR", e.message, e)
+                        }
+                    }
+                } else {
+                    p?.resolve(null)
+                }
+            }
+            REQ_SAF_AUDIO -> {
+                val p = pendingSafAudioPromise
+                pendingSafAudioPromise = null
+                if (resultCode == Activity.RESULT_OK && uri != null) {
+                    try {
+                        reactContext.contentResolver.takePersistableUriPermission(
+                            uri,
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION
+                        )
+                    } catch (_: Exception) {
+                    }
+                    ioExecutor.execute {
+                        try {
+                            p?.resolve(localAudio.loadAudio(uri.toString()))
+                        } catch (e: Exception) {
+                            p?.reject("AUDIO_LOAD_ERROR", e.message, e)
+                        }
+                    }
+                } else {
+                    p?.resolve(null)
+                }
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent?) {
+        // Handled in MainActivity
+    }
+
     override fun onHostResume() {
         activationManager.isAppInForeground = true
         mediaTracker.refreshActiveSessions()
@@ -368,5 +572,11 @@ class DashLockNativeModule(private val reactContext: ReactApplicationContext) :
         reactContext
             .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
             .emit(eventName, params)
+    }
+
+    companion object {
+        private const val REQ_SAF_EXPORT = 7101
+        private const val REQ_SAF_IMPORT = 7102
+        private const val REQ_SAF_AUDIO = 7103
     }
 }
