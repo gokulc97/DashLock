@@ -207,21 +207,12 @@ export const SyllableText: React.FC<SyllableTextProps> = ({
     );
   }
 
-  // MODE 3: SYLLABLE (beau-ti-ful)
+  // MODE 3: SYLLABLE fallback (continuous natural word, zero hyphens or boxes)
   if (displayMode === 'syllable' && word.syllables && word.syllables.length > 0) {
-    const syllables = word.syllables;
+    const activeColor = '#FFFFFF';
     return (
-      <View
-        style={[
-          styles.wordRow,
-          styles.syllableWordSlot,
-          isWordTracking &&
-            isActiveWord && {
-              backgroundColor: 'rgba(255,255,255,0.08)',
-              borderRadius: 6,
-            },
-        ]}>
-        {syllables.map((syl, idx) => {
+      <Text style={[styles.wordText, {fontSize, fontFamily}]}>
+        {word.syllables.map((syl, idx) => {
           const isPastSyl =
             isPastWord || (isActiveWord && activeSyllableIndex >= 0 && idx < activeSyllableIndex);
           const isCurrentSyl = isActiveWord && idx === activeSyllableIndex;
@@ -233,55 +224,31 @@ export const SyllableText: React.FC<SyllableTextProps> = ({
 
           const segStyle = getSegmentTextStyle(
             sylState,
-            activeSyllableColor,
+            activeColor,
             completedSyllableColor,
             inactiveColor,
             inactiveOpacity,
             enableGlow,
-            activeSyllableColor,
+            '#FFFFFF',
           );
 
           return (
-            <React.Fragment key={`${syl.id ?? syl.text}-${idx}`}>
-              <View
-                style={[
-                  styles.segmentPad,
-                  isCurrentSyl && {
-                    backgroundColor: hexWithAlpha(activeSyllableColor, '30'),
-                    borderRadius: 6,
-                  },
-                ]}>
-                <Text
-                  style={[
-                    styles.wordText,
-                    {fontSize, fontFamily},
-                    segStyle,
-                    isCurrentSyl && {
-                      color: activeWordColor,
-                      opacity: 0.9 + 0.1 * syllableProgress,
-                    },
-                  ]}>
-                  {syl.text}
-                </Text>
-              </View>
-              {idx < syllables.length - 1 ? (
-                <Text
-                  style={[
-                    styles.sylSep,
-                    {
-                      fontSize: Math.max(12, fontSize * 0.8),
-                      color: inactiveColor,
-                      opacity: isPastSyl ? 0.45 : 0.3,
-                    },
-                  ]}>
-                  -
-                </Text>
-              ) : null}
-            </React.Fragment>
+            <Text
+              key={`${syl.id ?? syl.text}-${idx}`}
+              style={[
+                styles.wordText,
+                {fontSize, fontFamily},
+                segStyle,
+                isCurrentSyl && {
+                  opacity: 0.72 + 0.28 * syllableProgress,
+                },
+              ]}>
+              {syl.text}
+            </Text>
           );
         })}
-        <Text style={{fontSize}}> </Text>
-      </View>
+        {' '}
+      </Text>
     );
   }
 

@@ -1,0 +1,83 @@
+package com.dashlock.native
+
+import android.graphics.Color
+import android.graphics.Typeface
+import android.text.Layout
+import android.text.StaticLayout
+import android.text.TextPaint
+import com.facebook.react.uimanager.PixelUtil
+import kotlin.math.ceil
+
+internal object KaraokeTextLayoutHelper {
+
+    fun parseColorCompat(colorStr: String?, fallback: Int): Int {
+        if (colorStr.isNullOrBlank()) return fallback
+        val trimmed = colorStr.trim()
+        return try {
+            if (trimmed.startsWith("rgba(", ignoreCase = true) || trimmed.startsWith("rgb(", ignoreCase = true)) {
+                val inner = trimmed.substringAfter("(").substringBeforeLast(")")
+                val parts = inner.split(",").map { it.trim() }
+                if (parts.size >= 3) {
+                    val r = parts[0].toFloat().toInt().coerceIn(0, 255)
+                    val g = parts[1].toFloat().toInt().coerceIn(0, 255)
+                    val b = parts[2].toFloat().toInt().coerceIn(0, 255)
+                    val a = if (parts.size >= 4) {
+                        (parts[3].toFloat().coerceIn(0f, 1f) * 255f).toInt().coerceIn(0, 255)
+                    } else 255
+                    Color.argb(a, r, g, b)
+                } else {
+                    fallback
+                }
+            } else {
+                Color.parseColor(trimmed)
+            }
+        } catch (_: Exception) {
+            fallback
+        }
+    }
+
+    fun buildTypeface(fontFamily: String?): Typeface {
+        val base = when (fontFamily?.lowercase()) {
+            "serif" -> Typeface.SERIF
+            "mono", "monospace" -> Typeface.MONOSPACE
+            else -> Typeface.DEFAULT
+        }
+        return Typeface.create(base, Typeface.BOLD)
+    }
+
+    fun buildAlignment(textAlign: String?): Layout.Alignment {
+        return when (textAlign?.lowercase()) {
+            "left" -> Layout.Alignment.ALIGN_NORMAL
+            "right" -> Layout.Alignment.ALIGN_OPPOSITE
+            else -> Layout.Alignment.ALIGN_CENTER
+        }
+    }
+
+    fun configurePaint(paint: TextPaint, fontSizeSp: Float, fontFamily: String?) {
+        paint.isAntiAlias = true
+        paint.isSubpixelText = true
+        paint.textSize = PixelUtil.toPixelFromSP(fontSizeSp.coerceAtLeast(10f))
+        paint.typeface = buildTypeface(fontFamily)
+    }
+
+    fun buildStaticLayout(
+        text: String,
+        paint: TextPaint,
+        widthPx: Int,
+        textAlign: String?,
+        lineSpacingMult: Float
+    ): StaticLayout {
+        val safeWidth = widthPx.coerceAtLeast(1)
+        val safeSpacing = lineSpacingMult.coerceIn(0.9f, 2.2f)
+        return StaticLayout.Builder
+            .obtain(text, 0, text.length, paint, safeWidth)
+            .setAlignment(buildAlignment(textAlign))
+            .setLineSpacing(0f, safeSpacing)
+            .setIncludePad(false)
+            .build()
+    }
+
+    fun verticalGlowPadPx(): Int {
+        return ceil(PixelUtil.toPixelFromDIP(5f)).toInt()
+    }
+}

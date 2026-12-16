@@ -18,9 +18,14 @@ import {useLyricsStore} from '@/app/store/useLyricsStore';
 import {useSettingsStore} from '@/app/store/useSettingsStore';
 import {fromCanonicalToLyricsDocument} from '@/features/lyrics/canonical/lyricsJsonParser';
 import {LyricsWidget} from '@/features/dashboard/widgets/LyricsWidget';
+import {KaraokeLineText} from '@/features/lyrics/components/KaraokeLineText';
 import {LyricsDocument} from '@/features/lyrics/models/lyrics';
 import {lyricsDocumentService} from '@/features/lyrics/services/lyricsDocumentService';
 import {updateWordTiming} from '@/features/lyrics/services/lyricsTimingService';
+import {
+  buildKaraokeLineSpec,
+  computeSyllableHighlightFrame,
+} from '@/features/lyrics/synchronization/karaokeLineSpec';
 import {resolveLyricsHierarchyForDisplay} from '@/features/lyrics/synchronization/lyricsHierarchyResolver';
 import {lyricsPlaybackSynchronizer} from '@/features/lyrics/synchronization/lyricsPlaybackSynchronizer';
 import {computeSyncState} from '@/features/lyrics/synchronization/syncEngine';
@@ -257,14 +262,17 @@ describe('StandBy Lyrics Panel 4-Mode Sync & Hierarchy Resolver', () => {
       });
       expect(expandMock).toHaveBeenCalledTimes(1);
 
-      // Helper to collect rendered leaf Text strings
+      // Helper to collect concatenated rendered text strings (including nested <Text> spans)
+      const extractText = (item: any): string => {
+        if (typeof item === 'string' || typeof item === 'number') return String(item);
+        if (Array.isArray(item)) return item.map(extractText).join('');
+        if (item && item.children) return extractText(item.children);
+        return '';
+      };
       const getTextValues = () =>
         tree!.root
           .findAllByType('Text' as any)
-          .map(node => {
-            const ch = node.props.children;
-            return Array.isArray(ch) ? ch.join('') : String(ch ?? '');
-          });
+          .map(node => extractText(node.children));
 
       // WORD mode renders individual word tokens ("Under", "the", "moonlight"), NOT merged full line string
       const wordTexts = getTextValues();
@@ -273,13 +281,15 @@ describe('StandBy Lyrics Panel 4-Mode Sync & Hierarchy Resolver', () => {
       expect(wordTexts).toContain('love,');
       expect(wordTexts).not.toContain('Under the moonlight');
 
-      // Switch to SYLLABLE -> shows syllable separators ('-')
+      // Switch to SYLLABLE -> joins syllables into natural unbroken words with ZERO hyphens or boxes
       act(() => {
         buttons[2]!.props.onPress();
       });
       expect(useSettingsStore.getState().lyricsDisplayMode).toBe('syllable');
       const sylTexts = getTextValues();
-      expect(sylTexts).toContain('-');
+      expect(sylTexts).not.toContain('-');
+      expect(sylTexts.some(t => t.includes('Beau') || t.includes('beau'))).toBe(true);
+      expect(sylTexts.some(t => t.includes('Under the moonlight'))).toBe(true);
 
       // Switch to PHONEME -> renders IPA phoneme tokens for active lines, advancing playback highlights /k/ /æ/ /t/ in "cat"
       act(() => {
@@ -304,6 +314,83 @@ describe('StandBy Lyrics Panel 4-Mode Sync & Hierarchy Resolver', () => {
       if (tree) {
         act(() => {
           tree!.unmount();
+        });
+      }
+    }
+  });
+
+  it('builds unbroken character-range specs and computes 0%..100% syllable sweep + completed warmth cleanly', () => {
+    const resolved = resolveLyricsHierarchyForDisplay(sampleLineDoc, 'syllable').resolvedDoc!;
+    const spec = buildKaraokeLineSpec(resolved.lines[2]!); // "Beautiful cat"
+
+    expect(spec.fullText).toBe('Beautiful cat');
+    expect(spec.fullText).not.toContain('-');
+    expect(spec.ranges.length).toBeGreaterThanOrEqual(3);
+
+    // Every internal syllable range must slice exact characters inside uninterrupted fullText
+    for (const r of spec.ranges) {
+      expect(spec.fullText.slice(r.startChar, r.endChar)).toBe(r.text);
+      expect(r.endMs).toBeGreaterThanOrEqual(r.startMs);
+    }
+
+    // Verify 0% -> 25% -> 50% -> 75% -> 100% progress + smooth post-completion fade
+    const range = {startMs: 1000, endMs: 1400};
+    expect(computeSyllableHighlightFrame(range, 900)).toEqual({
+      state: 'upcoming',
+      progress: 0,
+      completedWarmth: 0,
+    });
+    expect(computeSyllableHighlightFrame(range, 1000)).toMatchObject({
+      state: 'active',
+      progress: 0,
+    });
+    expect(computeSyllableHighlightFrame(range, 1100).progress).toBeCloseTo(0.25, 2);
+    expect(computeSyllableHighlightFrame(range, 1200).progress).toBeCloseTo(0.5, 2);
+    expect(computeSyllableHighlightFrame(range, 1300).progress).toBeCloseTo(0.75, 2);
+    const doneNow = computeSyllableHighlightFrame(range, 1400);
+    expect(doneNow.state).toBe('completed');
+    expect(doneNow.completedWarmth).toBeCloseTo(1, 2);
+    const fadedLater = computeSyllableHighlightFrame(range, 1900);
+    expect(fadedLater.state).toBe('completed');
+    expect(fadedLater.completedWarmth).toBe(0);
+
+    // Verify KaraokeLineText renders single unbroken natural line without hyphens or boxes
+    let kTree: renderer.ReactTestRenderer | null = null;
+    try {
+      act(() => {
+        kTree = renderer.create(
+          React.createElement(KaraokeLineText, {
+            line: resolved.lines[2]!,
+            isActive: true,
+            isPast: false,
+            fontSize: 24,
+            lineSpacing: 1.24,
+            textAlign: 'center',
+            enableGlow: true,
+            basePositionMs: 9000,
+            baseUpdatedAtMs: 0,
+            isPlaying: false,
+            playbackSpeed: 1,
+            fallbackPositionMs: 9000,
+          }),
+        );
+      });
+      const rootTexts = kTree!.root.findAllByType('Text' as any);
+      // Outer Text parent concatenates spans into exact unbroken "Beautiful cat"
+      const outer = rootTexts[0]!;
+      const joined = kTree!.root
+        .findAllByType('Text' as any)
+        .slice(1)
+        .map(t => (Array.isArray(t.props.children) ? t.props.children.join('') : String(t.props.children ?? '')))
+        .join('');
+      expect(joined).toBe('Beautiful cat');
+      expect(joined).not.toContain('-');
+      expect(outer.props.style).toBeTruthy();
+      expect(kTree!.root.findAllByType('View' as any)).toHaveLength(0); // Zero View boxes around syllables!
+    } finally {
+      if (kTree) {
+        act(() => {
+          kTree!.unmount();
         });
       }
     }
