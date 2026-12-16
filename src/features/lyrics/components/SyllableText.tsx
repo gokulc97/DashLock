@@ -16,6 +16,10 @@ interface SyllableTextProps {
   fontSize: number;
   fontFamily?: string;
   enableGlow: boolean;
+  activeColorOverride?: string;
+  completedColorOverride?: string;
+  upcomingColorOverride?: string;
+  glowColorOverride?: string;
 }
 
 /**
@@ -40,6 +44,10 @@ export const SyllableText: React.FC<SyllableTextProps> = ({
   fontSize,
   fontFamily,
   enableGlow,
+  activeColorOverride,
+  completedColorOverride,
+  upcomingColorOverride,
+  glowColorOverride,
 }) => {
   const flatPhonemes: Array<{
     phoneme: LyricPhoneme;
@@ -53,10 +61,16 @@ export const SyllableText: React.FC<SyllableTextProps> = ({
     });
   });
 
-  const brightColor = isLightTheme ? '#0F172A' : '#FFFFFF';
-  const pastLineColor = isLightTheme ? 'rgba(15, 23, 42, 0.44)' : 'rgba(255, 255, 255, 0.44)';
-  const upcomingColor = isLightTheme ? 'rgba(15, 23, 42, 0.28)' : 'rgba(255, 255, 255, 0.30)';
-  const glowColor = isLightTheme ? 'rgba(15, 23, 42, 0.22)' : 'rgba(255, 255, 255, 0.72)';
+  const brightColor = activeColorOverride || (isLightTheme ? '#0F172A' : '#FFFFFF');
+  const pastLineColor =
+    completedColorOverride ||
+    (isLightTheme ? 'rgba(15, 23, 42, 0.44)' : 'rgba(255, 255, 255, 0.44)');
+  const upcomingColor =
+    upcomingColorOverride ||
+    (isLightTheme ? 'rgba(15, 23, 42, 0.28)' : 'rgba(255, 255, 255, 0.30)');
+  const glowColor =
+    glowColorOverride ||
+    (isLightTheme ? 'rgba(15, 23, 42, 0.22)' : 'rgba(255, 255, 255, 0.72)');
 
   const phonemeFontSize = Math.max(13, Math.round(fontSize * 0.72));
   const litPhonemeFontSize = Math.max(phonemeFontSize + 2, Math.round(phonemeFontSize * 1.12));

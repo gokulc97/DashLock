@@ -16,6 +16,7 @@ import {
   KaraokeGranularity,
   KaraokeRangeSpec,
 } from '../synchronization/karaokeLineSpec';
+import {withColorAlpha} from '../synchronization/lyricsColorResolver';
 
 interface NativeKaraokeLineViewProps {
   style?: ViewStyle;
@@ -59,6 +60,10 @@ interface KaraokeLineTextProps {
   lineSpacing: number;
   textAlign: 'left' | 'center' | 'right';
   enableGlow: boolean;
+  activeColorOverride?: string;
+  completedColorOverride?: string;
+  upcomingColorOverride?: string;
+  glowColorOverride?: string;
   basePositionMs: number;
   baseUpdatedAtMs: number;
   isPlaying: boolean;
@@ -89,6 +94,10 @@ export const KaraokeLineText: React.FC<KaraokeLineTextProps> = ({
   lineSpacing,
   textAlign,
   enableGlow,
+  activeColorOverride,
+  completedColorOverride,
+  upcomingColorOverride,
+  glowColorOverride,
   basePositionMs,
   baseUpdatedAtMs,
   isPlaying,
@@ -112,21 +121,32 @@ export const KaraokeLineText: React.FC<KaraokeLineTextProps> = ({
   );
 
   const palette = useMemo<[string, string, string, string]>(() => {
-    if (isLight) {
-      return [
-        '#0F172A',
-        'rgba(15, 23, 42, 0.44)',
-        'rgba(15, 23, 42, 0.28)',
-        enableGlow ? 'rgba(15, 23, 42, 0.20)' : 'rgba(15, 23, 42, 0.0)',
-      ];
-    }
-    return [
-      '#FFFFFF',
-      'rgba(255, 255, 255, 0.44)',
-      'rgba(255, 255, 255, 0.30)',
-      enableGlow ? 'rgba(255, 255, 255, 0.72)' : 'rgba(255, 255, 255, 0.0)',
-    ];
-  }, [isLight, enableGlow]);
+    const defaultActive = isLight ? '#0F172A' : '#FFFFFF';
+    const defaultCompleted = isLight
+      ? 'rgba(15, 23, 42, 0.44)'
+      : 'rgba(255, 255, 255, 0.44)';
+    const defaultUpcoming = isLight
+      ? 'rgba(15, 23, 42, 0.28)'
+      : 'rgba(255, 255, 255, 0.30)';
+    const resolvedActive = activeColorOverride || defaultActive;
+    const resolvedCompleted = completedColorOverride || defaultCompleted;
+    const resolvedUpcoming = upcomingColorOverride || defaultUpcoming;
+    const resolvedGlow =
+      glowColorOverride ||
+      (enableGlow
+        ? withColorAlpha(resolvedActive, isLight ? 0.2 : 0.72)
+        : isLight
+        ? 'rgba(15, 23, 42, 0.0)'
+        : 'rgba(255, 255, 255, 0.0)');
+    return [resolvedActive, resolvedCompleted, resolvedUpcoming, resolvedGlow];
+  }, [
+    isLight,
+    enableGlow,
+    activeColorOverride,
+    completedColorOverride,
+    upcomingColorOverride,
+    glowColorOverride,
+  ]);
 
   const lineFlags = useMemo<[boolean, boolean]>(
     () => [isActive, isPast],
@@ -263,9 +283,12 @@ export const KaraokeLineText: React.FC<KaraokeLineTextProps> = ({
               shadowRadius = 10;
             }
           } else {
-            // SYLLABLE mode sweeps progressively from dim to bright white + subtle scale up
+            // SYLLABLE mode sweeps progressively from dim to activeColor + subtle scale up
             const t = Math.max(0.3, frame.progress);
-            spanColor = interpolateHexGray(0.35, 1.0, t, isLight);
+            spanColor =
+              activeTextColor === '#FFFFFF' || activeTextColor === '#0F172A'
+                ? interpolateHexGray(0.35, 1.0, t, isLight)
+                : withColorAlpha(activeTextColor, 0.35 + 0.65 * t);
             spanFontSize = Math.round(fontSize + (litFontSize - fontSize) * Math.min(1, t * 1.4));
             if (enableGlow && frame.progress > 0.02) {
               shadowColor = subtleGlowColor;

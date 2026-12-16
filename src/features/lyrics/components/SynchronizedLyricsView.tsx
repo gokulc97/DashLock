@@ -11,6 +11,7 @@ import {
   LyricsStyleSettings,
 } from '@/core/types';
 import {ActiveSyncState, LyricLine, LyricsDocument} from '../models/lyrics';
+import {resolveLyricsColorsForMode} from '../synchronization/lyricsColorResolver';
 import {resolveLyricsHierarchyForDisplay} from '../synchronization/lyricsHierarchyResolver';
 import {isNativeKaraokeViewAvailable, KaraokeLineText} from './KaraokeLineText';
 import {SyllableText} from './SyllableText';
@@ -80,17 +81,7 @@ const AnimatedLyricLineInner: React.FC<AnimatedLyricLineProps> = ({
 
   const isTypographyProgressiveMode = displayMode === 'word' || displayMode === 'syllable';
 
-  const lineTargetOpacity = isTypographyProgressiveMode
-    ? 1
-    : displayMode === 'line'
-    ? isActive
-      ? 1
-      : isPast
-      ? 0.44
-      : 0.3
-    : isActive
-    ? 1
-    : 1;
+  const lineTargetOpacity = 1;
 
   const targetScale = displayMode === 'line' && isActive ? 1.075 : 1.0;
 
@@ -99,10 +90,16 @@ const AnimatedLyricLineInner: React.FC<AnimatedLyricLineProps> = ({
     transform: [{scale: withTiming(targetScale, {duration: animDuration})}],
   }));
 
-  const brightLineColor = isLightTheme ? '#0F172A' : '#FFFFFF';
-  const pastLineColor = isLightTheme ? 'rgba(15, 23, 42, 0.44)' : 'rgba(255, 255, 255, 0.44)';
-  const upcomingLineColor = isLightTheme ? 'rgba(15, 23, 42, 0.28)' : 'rgba(255, 255, 255, 0.30)';
-  const lineGlowColor = isLightTheme ? 'rgba(15, 23, 42, 0.18)' : 'rgba(255, 255, 255, 0.68)';
+  const resolvedColors = resolveLyricsColorsForMode(
+    styleSettings,
+    displayMode,
+    isLightTheme,
+    enableGlow,
+  );
+  const brightLineColor = resolvedColors.activeColor;
+  const pastLineColor = resolvedColors.completedColor;
+  const upcomingLineColor = resolvedColors.upcomingColor;
+  const lineGlowColor = resolvedColors.glowColor;
 
   return (
     <Animated.View
@@ -133,6 +130,10 @@ const AnimatedLyricLineInner: React.FC<AnimatedLyricLineProps> = ({
           lineSpacing={styleSettings.lineSpacing}
           textAlign={styleSettings.textAlign}
           enableGlow={enableGlow}
+          activeColorOverride={resolvedColors.activeColor}
+          completedColorOverride={resolvedColors.completedColor}
+          upcomingColorOverride={resolvedColors.upcomingColor}
+          glowColorOverride={resolvedColors.glowColor}
           basePositionMs={basePositionMs}
           baseUpdatedAtMs={baseUpdatedAtMs}
           isPlaying={isPlaying}
@@ -172,6 +173,10 @@ const AnimatedLyricLineInner: React.FC<AnimatedLyricLineProps> = ({
                 fontSize={fontSize}
                 fontFamily={fontFamily}
                 enableGlow={enableGlow}
+                activeColorOverride={resolvedColors.activeColor}
+                completedColorOverride={resolvedColors.completedColor}
+                upcomingColorOverride={resolvedColors.upcomingColor}
+                glowColorOverride={resolvedColors.glowColor}
               />
             );
           })}

@@ -27,13 +27,16 @@ import {useSettingsStore} from '@/app/store/useSettingsStore';
 import {fromLyricsDocumentToCanonical} from '@/features/lyrics/canonical/lyricsJsonParser';
 import {LyricsDocument} from '@/features/lyrics/models/lyrics';
 import {FullScreenLyricsScreen} from '@/features/lyrics/screens/FullScreenLyricsScreen';
+import {LyricsAnimationStudioScreen} from '@/features/lyrics/screens/LyricsAnimationStudioScreen';
 import {LyricsDetailsScreen} from '@/features/lyrics/screens/LyricsDetailsScreen';
 import {LyricsSyncEditorScreen} from '@/features/lyrics/screens/LyricsSyncEditorScreen';
+import {SynchronizedLyricsView} from '@/features/lyrics/components/SynchronizedLyricsView';
 import {
   buildLyricsProvenanceReport,
   getProviderCapabilitiesCatalog,
 } from '@/features/lyrics/services/lyricsProvenanceService';
 import {useLyricsEditorStore} from '@/features/lyrics/store/useLyricsEditorStore';
+import {switchLyricsDisplayMode} from '@/features/lyrics/synchronization/lyricsModeController';
 
 describe('Lyrics Provenance, Info Page, Read-Only Preview & 4-Level Hierarchical Editor', () => {
   const sampleLrclibDoc: LyricsDocument = {
@@ -324,6 +327,84 @@ describe('Lyrics Provenance, Info Page, Read-Only Preview & 4-Level Hierarchical
       jest.clearAllTimers();
       jest.useRealTimers();
       if (edTree) act(() => edTree!.unmount());
+    }
+  });
+
+  it('removes Karaoke/Word Tracking in Studio, renders mode-specific active & completed color labels, and applies them cumulatively to lyrics view', () => {
+    useSettingsStore.getState().updateSettings({lyricsDisplayMode: 'word'});
+    useSettingsStore.getState().updateLyricsStyle({modeColors: undefined});
+    useLyricsStore.getState().setDocument(sampleLrclibDoc, 'word');
+    useLyricsStore.getState().updatePosition(3200, 'word'); // Line 0 active, later words
+
+    let studioTree: renderer.ReactTestRenderer | null = null;
+    try {
+      act(() => {
+        studioTree = renderer.create(React.createElement(LyricsAnimationStudioScreen));
+      });
+
+      const studioTexts = () =>
+        studioTree!.root.findAllByType('Text' as any).map(n => extractText(n.children));
+
+      // Karaoke & Word Tracking completely removed from Studio
+      expect(studioTexts().some(t => t.includes('Karaoke'))).toBe(false);
+      expect(studioTexts().some(t => t.includes('Word Tracking'))).toBe(false);
+      expect(studioTexts()).toContain('Apple Music Inspired');
+      expect(studioTexts()).toContain('Minimal Lyrics');
+      expect(studioTexts()).toContain('Immersive Visual');
+
+      // In WORD mode -> labels say ACTIVE WORD COLOR & COMPLETED WORD LINE COLOR
+      expect(studioTexts()).toContain('ACTIVE WORD COLOR');
+      expect(studioTexts()).toContain('COMPLETED WORD LINE COLOR');
+
+      // Tap #5EEAD4 active word color swatch -> updates modeColors.word.activeColor
+      const wordColorBtn = studioTree!.root
+        .findAllByType(Pressable)
+        .find(n => n.props.accessibilityLabel === 'ACTIVE WORD COLOR #5EEAD4');
+      expect(wordColorBtn).toBeTruthy();
+      act(() => wordColorBtn!.props.onPress());
+      expect(useSettingsStore.getState().lyricsStyle.modeColors?.word?.activeColor).toBe('#5EEAD4');
+
+      // Tap completed line color swatch #94A3B8
+      const wordCompletedBtn = studioTree!.root
+        .findAllByType(Pressable)
+        .find(n => n.props.accessibilityLabel === 'COMPLETED WORD LINE COLOR Slate');
+      expect(wordCompletedBtn).toBeTruthy();
+      act(() => wordCompletedBtn!.props.onPress());
+      expect(useSettingsStore.getState().lyricsStyle.modeColors?.word?.completedColor).toBe('#94A3B8');
+
+      // Switching to SYLLABLE updates labels dynamically to ACTIVE SYLLABLE COLOR & COMPLETED SYLLABLE LINE COLOR
+      act(() => switchLyricsDisplayMode('syllable'));
+      expect(studioTexts()).toContain('ACTIVE SYLLABLE COLOR');
+      expect(studioTexts()).toContain('COMPLETED SYLLABLE LINE COLOR');
+
+      // Switching to LINE -> ACTIVE LINE COLOR & COMPLETED LINE COLOR
+      act(() => switchLyricsDisplayMode('line'));
+      expect(studioTexts()).toContain('ACTIVE LINE COLOR');
+      expect(studioTexts()).toContain('COMPLETED LINE COLOR');
+
+      // Render SynchronizedLyricsView in WORD mode -> active AND completed words in active line get custom #5EEAD4 color until line finishes!
+      let viewTree: renderer.ReactTestRenderer | null = null;
+      try {
+        act(() => {
+          viewTree = renderer.create(
+            React.createElement(SynchronizedLyricsView, {
+              document: useLyricsStore.getState().document,
+              syncState: useLyricsStore.getState().syncState,
+              styleSettings: useSettingsStore.getState().lyricsStyle,
+              presentation: 'apple_music',
+              displayMode: 'word',
+            }),
+          );
+        });
+        const spanNodes = viewTree!.root.findAllByType('Text' as any);
+        const underSpan = spanNodes.find(s => s.props.children === 'Under');
+        expect(underSpan?.props.style?.color).toBe('#5EEAD4');
+      } finally {
+        if (viewTree) act(() => viewTree!.unmount());
+      }
+    } finally {
+      if (studioTree) act(() => studioTree!.unmount());
+      useSettingsStore.getState().updateLyricsStyle({modeColors: undefined});
     }
   });
 });

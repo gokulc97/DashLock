@@ -60,6 +60,11 @@ export interface DashboardProfile {
   widgets: WidgetConfig[];
 }
 
+export interface ModeLyricsColors {
+  activeColor?: string;
+  completedColor?: string;
+}
+
 export interface LyricsStyleSettings {
   fontSize: number;
   lineSpacing: number;
@@ -67,6 +72,7 @@ export interface LyricsStyleSettings {
   activeSyllableColor: string;
   activeWordColor: string;
   completedSyllableColor: string;
+  modeColors?: Partial<Record<LyricsDisplayMode, ModeLyricsColors>>;
   inactiveOpacity: number;
   textAlign: 'left' | 'center' | 'right';
   showTranslation: boolean;
