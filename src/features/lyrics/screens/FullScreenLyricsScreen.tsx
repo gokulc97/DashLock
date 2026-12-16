@@ -1,5 +1,6 @@
-import React from 'react';
+import React, {useCallback, useEffect, useRef, useState} from 'react';
 import {Pressable, StyleSheet, Text, View} from 'react-native';
+import Animated, {useAnimatedStyle, withTiming} from 'react-native-reanimated';
 import {NativeStackScreenProps} from '@react-navigation/native-stack';
 import {RootStackParamList} from '@/app/navigation/types';
 import {useLyricsStore} from '@/app/store/useLyricsStore';
@@ -7,20 +8,19 @@ import {useMusicStore} from '@/app/store/useMusicStore';
 import {useSettingsStore} from '@/app/store/useSettingsStore';
 import {useTheme} from '@/core/theme/ThemeContext';
 import {spacing} from '@/core/theme/tokens';
-import {LyricsPresentationStyle} from '@/core/types';
 import {MusicVisualEffectsLayer} from '@/features/standby/components/MusicVisualEffectsLayer';
 import {SyncLevelSelector} from '../components/SyncLevelSelector';
 import {SynchronizedLyricsView} from '../components/SynchronizedLyricsView';
+import {
+  cycleNextPresentationStyle,
+  getFullScreenStyleLabel,
+  normalizeFullScreenStyle,
+  switchLyricsDisplayMode,
+} from '../synchronization/lyricsModeController';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'FullScreenLyrics'>;
 
-const STYLES_LIST: Array<{id: LyricsPresentationStyle; label: string}> = [
-  {id: 'classic_karaoke', label: 'Karaoke'},
-  {id: 'apple_music', label: 'Apple'},
-  {id: 'minimal_centered', label: 'Minimal'},
-  {id: 'fullscreen_immersive', label: 'Immersive'},
-  {id: 'floating', label: 'Word Track'},
-];
+const CONTROLS_HIDE_DELAY_MS = 3000;
 
 export const FullScreenLyricsScreen: React.FC<Props> = ({navigation}) => {
   const theme = useTheme();
@@ -34,72 +34,168 @@ export const FullScreenLyricsScreen: React.FC<Props> = ({navigation}) => {
   const displayMode = useSettingsStore(s => s.lyricsDisplayMode);
   const updateSettings = useSettingsStore(s => s.updateSettings);
 
+  const [controlsVisible, setControlsVisible] = useState(true);
+  const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const effectivePresentation = normalizeFullScreenStyle(presentation);
+  const styleLabel = getFullScreenStyleLabel(effectivePresentation);
+
+  const scheduleHide = useCallback(() => {
+    if (hideTimerRef.current) {
+      clearTimeout(hideTimerRef.current);
+    }
+    hideTimerRef.current = setTimeout(() => {
+      setControlsVisible(false);
+      hideTimerRef.current = null;
+    }, CONTROLS_HIDE_DELAY_MS);
+  }, []);
+
+  const handleUserInteraction = useCallback(() => {
+    setControlsVisible(true);
+    scheduleHide();
+  }, [scheduleHide]);
+
+  useEffect(() => {
+    scheduleHide();
+    return () => {
+      if (hideTimerRef.current) {
+        clearTimeout(hideTimerRef.current);
+        hideTimerRef.current = null;
+      }
+    };
+  }, [scheduleHide]);
+
+  const controlsAnimatedStyle = useAnimatedStyle(() => ({
+    opacity: withTiming(controlsVisible ? 1 : 0, {duration: 240}),
+    transform: [{translateY: withTiming(controlsVisible ? 0 : -12, {duration: 240})}],
+  }));
+
+  const chromeBackdropColor =
+    theme.mode === 'light' ? 'rgba(248, 250, 252, 0.86)' : 'rgba(0, 0, 0, 0.62)';
+
+  const handleCycleStyle = () => {
+    handleUserInteraction();
+    updateSettings({
+      lyricsPresentation: cycleNextPresentationStyle(effectivePresentation),
+    });
+  };
+
   return (
-    <View style={[styles.container, {backgroundColor: theme.background}]}>
+    <View
+      style={[styles.container, {backgroundColor: theme.background}]}
+      onStartShouldSetResponderCapture={() => {
+        handleUserInteraction();
+        return false;
+      }}
+      onMoveShouldSetResponderCapture={() => {
+        handleUserInteraction();
+        return false;
+      }}>
       <MusicVisualEffectsLayer />
-      <View style={styles.header}>
-        <Pressable onPress={() => navigation.goBack()}>
-          <Text style={[styles.navBtn, {color: theme.textSecondary}]}>← Back</Text>
-        </Pressable>
-        <View style={styles.trackMeta}>
-          <Text style={[styles.title, {color: theme.textPrimary}]} numberOfLines={1}>
-            {session?.title || document?.title || 'Lyrics'}
-          </Text>
-          <Text style={[styles.artist, {color: theme.textSecondary}]} numberOfLines={1}>
-            {session?.artist || document?.artist || ''}
-          </Text>
-        </View>
-        <View style={styles.headerActions}>
-          <Pressable onPress={() => navigation.navigate('LyricsAnimationStudio')}>
-            <Text style={[styles.navBtn, {color: theme.textSecondary}]}>Studio</Text>
-          </Pressable>
-          <Pressable onPress={() => navigation.navigate('LyricsDetails')}>
-            <Text style={[styles.navBtn, {color: theme.textSecondary}]}>Info</Text>
-          </Pressable>
-          <Pressable onPress={() => navigation.navigate('LyricsSearch')}>
-            <Text style={[styles.navBtn, {color: theme.accent}]}>Search</Text>
-          </Pressable>
-        </View>
+
+      <View style={styles.lyricsCanvas}>
+        <SynchronizedLyricsView
+          document={document}
+          syncState={syncState}
+          styleSettings={lyricsStyle}
+          presentation={effectivePresentation}
+          displayMode={displayMode}
+          isLoading={isLoading}
+          error={error}
+        />
       </View>
 
-      <View style={styles.modeBar}>
-        <SyncLevelSelector mode={displayMode} />
-      </View>
-
-      <View style={styles.styleBar}>
-        {STYLES_LIST.map(st => {
-          const active = presentation === st.id;
-          return (
+      <Animated.View
+        testID="fullscreen-lyrics-controls"
+        pointerEvents={controlsVisible ? 'auto' : 'none'}
+        style={[
+          styles.controlsOverlay,
+          {backgroundColor: chromeBackdropColor},
+          controlsAnimatedStyle,
+        ]}>
+        <View style={styles.header}>
+          <Pressable
+            onPress={() => {
+              handleUserInteraction();
+              navigation.goBack();
+            }}>
+            <Text style={[styles.navBtn, {color: theme.textSecondary}]}>← Back</Text>
+          </Pressable>
+          <View style={styles.trackMeta}>
+            <Text style={[styles.title, {color: theme.textPrimary}]} numberOfLines={1}>
+              {session?.title || document?.title || 'Lyrics'}
+            </Text>
+            <Text style={[styles.artist, {color: theme.textSecondary}]} numberOfLines={1}>
+              {session?.artist || document?.artist || ''}
+            </Text>
+          </View>
+          <View style={styles.headerActions}>
             <Pressable
-              key={st.id}
-              onPress={() => updateSettings({lyricsPresentation: st.id})}
-              style={[
-                styles.stylePill,
-                {backgroundColor: active ? theme.accent : theme.surfaceElevated},
-              ]}>
-              <Text style={{color: active ? '#FFFFFF' : theme.textSecondary, fontSize: 12, fontWeight: '700'}}>
-                {st.label}
-              </Text>
+              onPress={() => {
+                handleUserInteraction();
+                navigation.navigate('LyricsAnimationStudio');
+              }}>
+              <Text style={[styles.navBtn, {color: theme.textSecondary}]}>Studio</Text>
             </Pressable>
-          );
-        })}
-      </View>
+            <Pressable
+              onPress={() => {
+                handleUserInteraction();
+                navigation.navigate('LyricsDetails');
+              }}>
+              <Text style={[styles.navBtn, {color: theme.textSecondary}]}>Info</Text>
+            </Pressable>
+            <Pressable
+              onPress={() => {
+                handleUserInteraction();
+                navigation.navigate('LyricsSearch');
+              }}>
+              <Text style={[styles.navBtn, {color: theme.accent}]}>Search</Text>
+            </Pressable>
+          </View>
+        </View>
 
-      <SynchronizedLyricsView
-        document={document}
-        syncState={syncState}
-        styleSettings={lyricsStyle}
-        presentation={presentation}
-        displayMode={displayMode}
-        isLoading={isLoading}
-        error={error}
-      />
+        <View style={styles.modeAndStyleBar}>
+          <SyncLevelSelector
+            mode={displayMode}
+            onChange={nextMode => {
+              handleUserInteraction();
+              switchLyricsDisplayMode(nextMode);
+            }}
+          />
+          <Text style={[styles.barDivider, {color: theme.textMuted}]}>·</Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Lyrics presentation style"
+            accessibilityValue={{text: styleLabel}}
+            hitSlop={10}
+            onPress={handleCycleStyle}
+            style={styles.styleTextToggle}>
+            <Text style={[styles.styleText, {color: theme.accent}]}>
+              {styleLabel}
+            </Text>
+          </Pressable>
+        </View>
+      </Animated.View>
     </View>
   );
 };
 
 const styles = StyleSheet.create({
-  container: {flex: 1, paddingTop: spacing.lg},
+  container: {
+    flex: 1,
+  },
+  lyricsCanvas: {
+    flex: 1,
+  },
+  controlsOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    zIndex: 10,
+    paddingTop: spacing.lg,
+    paddingBottom: 8,
+  },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -112,18 +208,25 @@ const styles = StyleSheet.create({
   artist: {fontSize: 12, fontWeight: '600'},
   navBtn: {fontSize: 14, fontWeight: '700'},
   headerActions: {flexDirection: 'row', gap: 12},
-  modeBar: {
+  modeAndStyleBar: {
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 10,
     paddingTop: 6,
     paddingBottom: 2,
   },
-  styleBar: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    gap: 8,
-    paddingVertical: 8,
-    flexWrap: 'wrap',
+  barDivider: {
+    fontSize: 12,
+    fontWeight: '700',
   },
-  stylePill: {paddingHorizontal: 12, paddingVertical: 6, borderRadius: 99},
+  styleTextToggle: {
+    paddingVertical: 3,
+    paddingHorizontal: 2,
+  },
+  styleText: {
+    fontSize: 12,
+    fontWeight: '800',
+    letterSpacing: 1.2,
+  },
 });

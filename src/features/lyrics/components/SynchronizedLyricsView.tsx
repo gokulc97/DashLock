@@ -92,7 +92,7 @@ const AnimatedLyricLineInner: React.FC<AnimatedLyricLineProps> = ({
     ? 1
     : 1;
 
-  const targetScale = isActive && !isMinimal ? 1.02 : 0.99;
+  const targetScale = displayMode === 'line' && isActive ? 1.075 : 1.0;
 
   const animatedStyle = useAnimatedStyle(() => ({
     opacity: withTiming(lineTargetOpacity, {duration: animDuration}),
@@ -395,7 +395,11 @@ export const SynchronizedLyricsView: React.FC<SynchronizedLyricsViewProps> = ({
       }}
       contentContainerStyle={[
         styles.contentContainer,
-        {paddingTop: topPad, paddingBottom: bottomPad},
+        {
+          paddingHorizontal: compact ? 18 : 26,
+          paddingTop: topPad,
+          paddingBottom: bottomPad,
+        },
       ]}
       showsVerticalScrollIndicator={false}>
       {activeDoc.lines.map((line, idx) => (

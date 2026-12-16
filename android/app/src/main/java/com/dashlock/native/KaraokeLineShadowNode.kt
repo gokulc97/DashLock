@@ -77,7 +77,7 @@ class KaraokeLineShadowNode : LayoutShadowNode(), YogaMeasureFunction {
         heightMode: YogaMeasureMode
     ): Long {
         KaraokeTextLayoutHelper.configurePaint(measurePaint, fontSize, fontFamily)
-        val padY = KaraokeTextLayoutHelper.verticalGlowPadPx() * 2
+        val padY = KaraokeTextLayoutHelper.verticalHighlightPadPx(fontSize) * 2
 
         if (text.isEmpty()) {
             val fm = measurePaint.fontMetrics
@@ -88,15 +88,20 @@ class KaraokeLineShadowNode : LayoutShadowNode(), YogaMeasureFunction {
 
         val desired = ceil(Layout.getDesiredWidth(text, measurePaint).toDouble()).toInt().coerceAtLeast(1)
         val availWidth = when {
-            widthMode == YogaMeasureMode.UNDEFINED || width < 0f -> desired
+            widthMode == YogaMeasureMode.UNDEFINED || width < 0f ->
+                ceil((desired * KaraokeTextLayoutHelper.MAX_HIGHLIGHT_SCALE).toDouble()).toInt()
             widthMode == YogaMeasureMode.EXACTLY -> floor(width.toDouble()).toInt().coerceAtLeast(1)
-            else -> min(desired, floor(width.toDouble()).toInt().coerceAtLeast(1))
+            else -> min(
+                ceil((desired * KaraokeTextLayoutHelper.MAX_HIGHLIGHT_SCALE).toDouble()).toInt(),
+                floor(width.toDouble()).toInt().coerceAtLeast(1)
+            )
         }
 
+        val wrapWidth = KaraokeTextLayoutHelper.effectiveWrapWidthPx(availWidth)
         val layout = KaraokeTextLayoutHelper.buildStaticLayout(
             text = text,
             paint = measurePaint,
-            widthPx = availWidth,
+            widthPx = wrapWidth,
             textAlign = textAlign,
             lineSpacingMult = lineSpacing
         )
@@ -108,14 +113,14 @@ class KaraokeLineShadowNode : LayoutShadowNode(), YogaMeasureFunction {
                 for (i in 0 until layout.lineCount) {
                     maxW = max(maxW, layout.getLineWidth(i))
                 }
-                min(width, ceil(maxW.toDouble()).toFloat())
+                min(width, ceil((maxW * KaraokeTextLayoutHelper.MAX_HIGHLIGHT_SCALE).toDouble()).toFloat())
             }
             else -> {
                 var maxW = 0f
                 for (i in 0 until layout.lineCount) {
                     maxW = max(maxW, layout.getLineWidth(i))
                 }
-                ceil(maxW.toDouble()).toFloat()
+                ceil((maxW * KaraokeTextLayoutHelper.MAX_HIGHLIGHT_SCALE).toDouble()).toFloat()
             }
         }
 

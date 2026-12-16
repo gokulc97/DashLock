@@ -7,8 +7,17 @@ import android.text.StaticLayout
 import android.text.TextPaint
 import com.facebook.react.uimanager.PixelUtil
 import kotlin.math.ceil
+import kotlin.math.floor
 
 internal object KaraokeTextLayoutHelper {
+
+    const val MAX_HIGHLIGHT_SCALE = 1.075f
+
+    fun effectiveWrapWidthPx(availWidthPx: Int): Int {
+        return floor(availWidthPx.coerceAtLeast(1) / MAX_HIGHLIGHT_SCALE)
+            .toInt()
+            .coerceAtLeast(1)
+    }
 
     fun parseColorCompat(colorStr: String?, fallback: Int): Int {
         if (colorStr.isNullOrBlank()) return fallback
@@ -79,5 +88,12 @@ internal object KaraokeTextLayoutHelper {
 
     fun verticalGlowPadPx(): Int {
         return ceil(PixelUtil.toPixelFromDIP(5f)).toInt()
+    }
+
+    fun verticalHighlightPadPx(fontSizeSp: Float): Int {
+        val glowPad = PixelUtil.toPixelFromDIP(6f)
+        val scalePad = PixelUtil.toPixelFromSP(fontSizeSp.coerceAtLeast(10f)) *
+            (MAX_HIGHLIGHT_SCALE - 1f) * 1.4f
+        return ceil((glowPad + scalePad).toDouble()).toInt()
     }
 }

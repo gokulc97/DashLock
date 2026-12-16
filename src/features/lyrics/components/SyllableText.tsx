@@ -59,13 +59,16 @@ export const SyllableText: React.FC<SyllableTextProps> = ({
   const glowColor = isLightTheme ? 'rgba(15, 23, 42, 0.22)' : 'rgba(255, 255, 255, 0.72)';
 
   const phonemeFontSize = Math.max(13, Math.round(fontSize * 0.72));
+  const litPhonemeFontSize = Math.max(phonemeFontSize + 2, Math.round(phonemeFontSize * 1.12));
+  const phonemeLineHeight = Math.round(litPhonemeFontSize * 1.32);
 
   if (flatPhonemes.length === 0) {
+    const isLitWord = isActiveLine && (isActiveWord || isCompletedWordInLine);
     const color = !isActiveLine
       ? isPastLine
         ? pastLineColor
         : upcomingColor
-      : isActiveWord || isCompletedWordInLine
+      : isLitWord
       ? brightColor
       : upcomingColor;
     return (
@@ -74,7 +77,8 @@ export const SyllableText: React.FC<SyllableTextProps> = ({
           style={[
             styles.wordText,
             {
-              fontSize: phonemeFontSize,
+              fontSize: isLitWord ? litPhonemeFontSize : phonemeFontSize,
+              lineHeight: phonemeLineHeight,
               fontFamily,
               fontWeight: isActiveWord ? '800' : '700',
               color,
@@ -93,7 +97,11 @@ export const SyllableText: React.FC<SyllableTextProps> = ({
 
   return (
     <View style={styles.phonemeWordSlot}>
-      <Text style={[styles.wordText, {fontSize: phonemeFontSize, fontFamily}]}>
+      <Text
+        style={[
+          styles.wordText,
+          {fontSize: phonemeFontSize, lineHeight: phonemeLineHeight, fontFamily},
+        ]}>
         {flatPhonemes.map(({phoneme, sIdx, pIdx}, idx) => {
           const isCompletedByTime = useTimestamps && currentPositionMs! >= phoneme.endTimeMs;
           const isActiveByTime =
@@ -114,19 +122,36 @@ export const SyllableText: React.FC<SyllableTextProps> = ({
               ? isActiveByTime
               : isActiveWord && sIdx === activeSyllableIndex && pIdx === activePhonemeIndex);
 
+          const isLitPhn = isActiveLine && (isCurrentPhn || isCompletedInCurrentLine);
+
           const color = !isActiveLine
             ? isPastLine
               ? pastLineColor
               : upcomingColor
-            : isCurrentPhn || isCompletedInCurrentLine
+            : isLitPhn
             ? brightColor
             : upcomingColor;
 
+          const phnFontSize = isCompletedInCurrentLine
+            ? litPhonemeFontSize
+            : isCurrentPhn
+            ? Math.round(
+                phonemeFontSize +
+                  (litPhonemeFontSize - phonemeFontSize) *
+                    Math.max(0.45, Math.min(1, phonemeProgress * 1.4)),
+              )
+            : phonemeFontSize;
+
           return (
             <React.Fragment key={`${phoneme.id ?? phoneme.ipa}-${idx}`}>
-              {idx > 0 ? <Text style={{color: upcomingColor}}> </Text> : null}
+              {idx > 0 ? (
+                <Text style={{fontSize: isLitPhn ? litPhonemeFontSize : phonemeFontSize, color: upcomingColor}}>
+                  {' '}
+                </Text>
+              ) : null}
               <Text
                 style={{
+                  fontSize: phnFontSize,
                   fontWeight: isCurrentPhn ? '900' : isCompletedInCurrentLine ? '800' : '600',
                   color,
                   textShadowColor:

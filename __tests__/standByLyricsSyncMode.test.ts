@@ -64,7 +64,10 @@ describe('StandBy Lyrics Panel 4-Mode Sync & Hierarchy Resolver', () => {
 
   afterEach(() => {
     useLyricsStore.getState().clear();
-    useSettingsStore.getState().updateSettings({lyricsDisplayMode: 'word'});
+    useSettingsStore.getState().updateSettings({
+      lyricsDisplayMode: 'word',
+      lyricsPresentation: 'apple_music',
+    });
     lyricsPlaybackSynchronizer.reset();
   });
 
@@ -657,6 +660,298 @@ describe('StandBy Lyrics Panel 4-Mode Sync & Hierarchy Resolver', () => {
       if (viewTree) {
         act(() => viewTree!.unmount());
       }
+    }
+  });
+
+  it('uses single cycling style toggle (without Karaoke/Word Track) on FullScreenLyricsScreen and auto-hides all controls after 3s of inactivity', () => {
+    jest.useFakeTimers();
+    const mockNav = {goBack: jest.fn(), navigate: jest.fn()} as any;
+    const mockRoute = {key: 'FullScreenLyrics', name: 'FullScreenLyrics'} as any;
+    useLyricsStore.getState().setDocument(sampleLineDoc, 'word');
+    useSettingsStore.getState().updateSettings({
+      lyricsPresentation: 'apple_music',
+      lyricsDisplayMode: 'word',
+    });
+
+    const extractText = (item: any): string => {
+      if (typeof item === 'string' || typeof item === 'number') return String(item);
+      if (Array.isArray(item)) return item.map(extractText).join('');
+      if (item && item.children) return extractText(item.children);
+      return '';
+    };
+
+    let fsTree: renderer.ReactTestRenderer | null = null;
+    try {
+      act(() => {
+        fsTree = renderer.create(
+          React.createElement(FullScreenLyricsScreen, {navigation: mockNav, route: mockRoute}),
+        );
+      });
+
+      const allTexts = () =>
+        fsTree!.root.findAllByType('Text' as any).map(n => extractText(n.children));
+      expect(allTexts()).not.toContain('Karaoke');
+      expect(allTexts()).not.toContain('Word Track');
+
+      const styleToggle = () =>
+        fsTree!.root
+          .findAllByType(Pressable)
+          .filter(n => n.props.accessibilityLabel === 'Lyrics presentation style');
+      expect(styleToggle()).toHaveLength(1);
+      expect(extractText(styleToggle()[0]!.children)).toBe('APPLE');
+
+      // Cycle: APPLE -> MINIMAL -> IMMERSIVE -> APPLE
+      act(() => styleToggle()[0]!.props.onPress());
+      expect(useSettingsStore.getState().lyricsPresentation).toBe('minimal_centered');
+      expect(extractText(styleToggle()[0]!.children)).toBe('MINIMAL');
+
+      act(() => styleToggle()[0]!.props.onPress());
+      expect(useSettingsStore.getState().lyricsPresentation).toBe('fullscreen_immersive');
+      expect(extractText(styleToggle()[0]!.children)).toBe('IMMERSIVE');
+
+      act(() => styleToggle()[0]!.props.onPress());
+      expect(useSettingsStore.getState().lyricsPresentation).toBe('apple_music');
+      expect(extractText(styleToggle()[0]!.children)).toBe('APPLE');
+
+      const {View} = require('react-native');
+      const findOverlay = () =>
+        fsTree!.root.find(
+          n => n.type === View && n.props.testID === 'fullscreen-lyrics-controls',
+        );
+
+      expect(findOverlay().props.pointerEvents).toBe('auto');
+
+      // After 2500ms without touch -> still visible
+      act(() => {
+        jest.advanceTimersByTime(2500);
+      });
+      expect(findOverlay().props.pointerEvents).toBe('auto');
+
+      // Touching resets the 3s timer
+      const rootCaptureView = fsTree!.root.find(
+        n => n.type === View && typeof n.props.onStartShouldSetResponderCapture === 'function',
+      );
+      act(() => {
+        const shouldCapture = rootCaptureView.props.onStartShouldSetResponderCapture();
+        expect(shouldCapture).toBe(false);
+      });
+
+      // Another 2500ms (< 3000ms since touch) -> still visible!
+      act(() => {
+        jest.advanceTimersByTime(2500);
+      });
+      expect(findOverlay().props.pointerEvents).toBe('auto');
+
+      // Reaching 3000ms with no touch -> hides all controls cleanly
+      act(() => {
+        jest.advanceTimersByTime(600);
+      });
+      expect(findOverlay().props.pointerEvents).toBe('none');
+
+      // Touching anywhere brings controls back immediately
+      act(() => {
+        rootCaptureView.props.onStartShouldSetResponderCapture();
+      });
+      expect(findOverlay().props.pointerEvents).toBe('auto');
+    } finally {
+      jest.clearAllTimers();
+      jest.useRealTimers();
+      if (fsTree) {
+        act(() => fsTree!.unmount());
+      }
+    }
+  });
+
+  it('scales highlighted and completed text cumulatively across LINE, WORD, SYLLABLE, and PHONEME until line completion', () => {
+    const resolvedWord = resolveLyricsHierarchyForDisplay(sampleLineDoc, 'word').resolvedDoc!;
+    const resolvedSyl = resolveLyricsHierarchyForDisplay(sampleLineDoc, 'syllable').resolvedDoc!;
+    const resolvedPhn = resolveLyricsHierarchyForDisplay(sampleLineDoc, 'phoneme').resolvedDoc!;
+    const {View} = require('react-native');
+
+    // 1. WORD mode: completed ("Under") and active ("the") both stay scaled up while upcoming ("moonlight") stays base 24
+    let wordTree: renderer.ReactTestRenderer | null = null;
+    try {
+      act(() => {
+        wordTree = renderer.create(
+          React.createElement(KaraokeLineText, {
+            line: resolvedWord.lines[0]!,
+            granularity: 'word',
+            isActive: true,
+            isPast: false,
+            fontSize: 24,
+            lineSpacing: 1.24,
+            textAlign: 'center',
+            enableGlow: true,
+            basePositionMs: 2200,
+            baseUpdatedAtMs: 0,
+            isPlaying: false,
+            playbackSpeed: 1,
+            fallbackPositionMs: 2200,
+          }),
+        );
+      });
+      const spans = wordTree!.root.findAllByType('Text' as any).slice(1);
+      const underFont = spans.find(s => s.props.children === 'Under')?.props.style?.fontSize;
+      const theFont = spans.find(s => s.props.children === 'the')?.props.style?.fontSize;
+      const moonlightFont = spans.find(s => s.props.children === 'moonlight')?.props.style?.fontSize;
+      expect(underFont).toBeGreaterThan(24);
+      expect(theFont).toBeGreaterThan(24);
+      expect(moonlightFont).toBe(24);
+
+      // Once line finishes (isActive: false, isPast: true) -> resets back to 24
+      act(() => {
+        wordTree!.update(
+          React.createElement(KaraokeLineText, {
+            line: resolvedWord.lines[0]!,
+            granularity: 'word',
+            isActive: false,
+            isPast: true,
+            fontSize: 24,
+            lineSpacing: 1.24,
+            textAlign: 'center',
+            enableGlow: true,
+            basePositionMs: 5000,
+            baseUpdatedAtMs: 0,
+            isPlaying: false,
+            playbackSpeed: 1,
+            fallbackPositionMs: 5000,
+          }),
+        );
+      });
+      const pastSpans = wordTree!.root.findAllByType('Text' as any).slice(1);
+      expect(pastSpans.every(s => s.props.style?.fontSize === 24)).toBe(true);
+    } finally {
+      if (wordTree) act(() => wordTree!.unmount());
+    }
+
+    // 2. SYLLABLE mode: completed syllables stay scaled up along with active syllable while upcoming stay 24
+    let sylTree: renderer.ReactTestRenderer | null = null;
+    try {
+      const beautifulLine = resolvedSyl.lines[2]!;
+      const spec = buildKaraokeLineSpec(beautifulLine, 'syllable');
+      const midSecondRange = Math.round((spec.ranges[1]!.startMs + spec.ranges[1]!.endMs) / 2);
+      act(() => {
+        sylTree = renderer.create(
+          React.createElement(KaraokeLineText, {
+            line: beautifulLine,
+            granularity: 'syllable',
+            isActive: true,
+            isPast: false,
+            fontSize: 24,
+            lineSpacing: 1.24,
+            textAlign: 'center',
+            enableGlow: true,
+            basePositionMs: midSecondRange,
+            baseUpdatedAtMs: 0,
+            isPlaying: false,
+            playbackSpeed: 1,
+            fallbackPositionMs: midSecondRange,
+          }),
+        );
+      });
+      const sylSpans = sylTree!.root.findAllByType('Text' as any).slice(1);
+      const completedSylSpan = sylSpans.find(s => s.props.children === spec.ranges[0]!.text);
+      const activeSylSpan = sylSpans.find(s => s.props.children === spec.ranges[1]!.text);
+      const upcomingSylSpan = sylSpans.find(s => s.props.children === spec.ranges[2]!.text);
+      expect(completedSylSpan?.props.style?.fontSize).toBeGreaterThan(24);
+      expect(activeSylSpan?.props.style?.fontSize).toBeGreaterThan(24);
+      expect(upcomingSylSpan?.props.style?.fontSize).toBe(24);
+    } finally {
+      if (sylTree) act(() => sylTree!.unmount());
+    }
+
+    // 3. PHONEME mode: completed & active phonemes scale up cleanly and shrink when line finishes
+    let phnTree: renderer.ReactTestRenderer | null = null;
+    try {
+      const catWord = resolvedPhn.lines[2]!.words![1]!;
+      const catPhns = catWord.syllables![0]!.phonemes!;
+      const midSecondPhn = Math.round((catPhns[1]!.startTimeMs + catPhns[1]!.endTimeMs) / 2);
+      act(() => {
+        phnTree = renderer.create(
+          React.createElement(SyllableText, {
+            word: catWord,
+            isActiveLine: true,
+            isPastLine: false,
+            isActiveWord: true,
+            isCompletedWordInLine: false,
+            activeSyllableIndex: 0,
+            activePhonemeIndex: 1,
+            phonemeProgress: 0.5,
+            currentPositionMs: midSecondPhn,
+            isLightTheme: false,
+            fontSize: 22,
+            enableGlow: true,
+          }),
+        );
+      });
+      const joinText = (node: any): string => {
+        const ch = node.children ?? node.props?.children;
+        if (typeof ch === 'string' || typeof ch === 'number') return String(ch);
+        if (Array.isArray(ch)) return ch.map((c: any) => (typeof c === 'string' || typeof c === 'number' ? String(c) : joinText(c))).join('');
+        return '';
+      };
+      const leaves = phnTree!.root
+        .findAllByType('Text' as any)
+        .filter(t => /^\/[^/]+\/$/.test(joinText(t)));
+      expect(leaves[0]!.props.style?.fontSize).toBeGreaterThan(leaves[2]!.props.style?.fontSize);
+      expect(leaves[1]!.props.style?.fontSize).toBeGreaterThan(leaves[2]!.props.style?.fontSize);
+
+      // Past line resets phonemes back to base fontSize
+      act(() => {
+        phnTree!.update(
+          React.createElement(SyllableText, {
+            word: catWord,
+            isActiveLine: false,
+            isPastLine: true,
+            isActiveWord: false,
+            isCompletedWordInLine: false,
+            activeSyllableIndex: -1,
+            activePhonemeIndex: -1,
+            phonemeProgress: 0,
+            currentPositionMs: 12000,
+            isLightTheme: false,
+            fontSize: 22,
+            enableGlow: true,
+          }),
+        );
+      });
+      const pastLeaves = phnTree!.root
+        .findAllByType('Text' as any)
+        .filter(t => /^\/[^/]+\/$/.test(joinText(t)));
+      expect(pastLeaves[0]!.props.style?.fontSize).toBe(pastLeaves[2]!.props.style?.fontSize);
+    } finally {
+      if (phnTree) act(() => phnTree!.unmount());
+    }
+
+    // 4. LINE mode: scales up the entire active line (> 1) while leaving inactive/past lines at 1
+    let lineViewTree: renderer.ReactTestRenderer | null = null;
+    try {
+      useLyricsStore.getState().setDocument(sampleLineDoc, 'line');
+      useLyricsStore.getState().updatePosition(5000, 'line'); // line 1 active, line 0 past, line 2 upcoming
+      act(() => {
+        lineViewTree = renderer.create(
+          React.createElement(SynchronizedLyricsView, {
+            document: useLyricsStore.getState().document,
+            syncState: useLyricsStore.getState().syncState,
+            styleSettings: DEFAULT_LYRICS_STYLE,
+            presentation: 'apple_music',
+            displayMode: 'line',
+          }),
+        );
+      });
+      const lineViews = lineViewTree!.root.findAll(
+        n => n.type === View && typeof n.props.onLayout === 'function',
+      );
+      const getScale = (v: any) => {
+        const flat: any[] = [].concat(...(Array.isArray(v.props.style) ? v.props.style : [v.props.style]));
+        const tr = flat.find((s: any) => Array.isArray(s?.transform));
+        return tr?.transform?.[0]?.scale;
+      };
+      expect(getScale(lineViews[0])).toBe(1);
+      expect(getScale(lineViews[1])).toBeGreaterThan(1.04);
+      expect(getScale(lineViews[2])).toBe(1);
+    } finally {
+      if (lineViewTree) act(() => lineViewTree!.unmount());
     }
   });
 });

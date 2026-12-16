@@ -193,7 +193,8 @@ export const KaraokeLineText: React.FC<KaraokeLineTextProps> = ({
     tokens.push({key: 'raw', text: line.text});
   }
 
-  const lineHeight = Math.round(fontSize * Math.max(1.15, lineSpacing));
+  const lineHeight = Math.round(fontSize * Math.max(1.22, lineSpacing));
+  const litFontSize = Math.max(fontSize + 1, Math.round(fontSize * 1.075));
 
   return (
     <Text
@@ -217,6 +218,7 @@ export const KaraokeLineText: React.FC<KaraokeLineTextProps> = ({
             <Text
               key={tk.key}
               style={{
+                fontSize,
                 fontWeight: '700',
                 color: isPast ? pastLineColor : upcomingTextColor,
               }}>
@@ -232,6 +234,7 @@ export const KaraokeLineText: React.FC<KaraokeLineTextProps> = ({
             <Text
               key={tk.key}
               style={{
+                fontSize: isCompletedSpace ? litFontSize : fontSize,
                 fontWeight: '700',
                 color: isCompletedSpace ? activeTextColor : upcomingTextColor,
               }}>
@@ -242,28 +245,28 @@ export const KaraokeLineText: React.FC<KaraokeLineTextProps> = ({
 
         const frame = computeSyllableHighlightFrame(tk.range, fallbackPositionMs);
         let spanColor = upcomingTextColor;
+        let spanFontSize = fontSize;
         let shadowRadius = 0;
         let shadowColor = 'transparent';
 
         if (frame.state === 'completed') {
-          // Completed segments inside the active line ALWAYS stay bright white without fading
+          // Completed segments inside the active line ALWAYS stay bright white and slightly scaled until line ends
           spanColor = activeTextColor;
+          spanFontSize = litFontSize;
         } else if (frame.state === 'active') {
           if (granularity === 'word') {
-            // WORD mode highlights the ENTIRE word uniformly with full brightness + subtle glow
+            // WORD mode highlights & scales the ENTIRE word uniformly as one unit
             spanColor = activeTextColor;
+            spanFontSize = litFontSize;
             if (enableGlow) {
               shadowColor = subtleGlowColor;
               shadowRadius = 10;
             }
           } else {
-            // SYLLABLE mode sweeps progressively from dim to bright white + glow
-            spanColor = interpolateHexGray(
-              0.35,
-              1.0,
-              Math.max(0.3, frame.progress),
-              isLight,
-            );
+            // SYLLABLE mode sweeps progressively from dim to bright white + subtle scale up
+            const t = Math.max(0.3, frame.progress);
+            spanColor = interpolateHexGray(0.35, 1.0, t, isLight);
+            spanFontSize = Math.round(fontSize + (litFontSize - fontSize) * Math.min(1, t * 1.4));
             if (enableGlow && frame.progress > 0.02) {
               shadowColor = subtleGlowColor;
               shadowRadius = 6 + 4 * frame.progress;
@@ -275,6 +278,7 @@ export const KaraokeLineText: React.FC<KaraokeLineTextProps> = ({
           <Text
             key={tk.key}
             style={{
+              fontSize: spanFontSize,
               fontWeight: '800',
               color: spanColor,
               textShadowColor: shadowColor,
