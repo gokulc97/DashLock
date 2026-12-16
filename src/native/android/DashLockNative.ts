@@ -172,6 +172,13 @@ export const DashLockNative: DashLockNativeInterface & {
       ? nativeModule.exportLyricsWithSaf(suggestedFilename, jsonContent)
       : mockBridge.exportLyricsWithSaf(suggestedFilename, jsonContent),
 
+  exportFileWithSaf: (suggestedFilename, content, mimeType) =>
+    isNativeAvailable && nativeModule && typeof nativeModule.exportFileWithSaf === 'function'
+      ? nativeModule.exportFileWithSaf(suggestedFilename, content, mimeType)
+      : isNativeAvailable && nativeModule && mimeType === 'application/json'
+      ? nativeModule.exportLyricsWithSaf(suggestedFilename, content)
+      : mockBridge.exportFileWithSaf(suggestedFilename, content, mimeType),
+
   importLyricsWithSaf: () =>
     isNativeAvailable && nativeModule
       ? nativeModule.importLyricsWithSaf()

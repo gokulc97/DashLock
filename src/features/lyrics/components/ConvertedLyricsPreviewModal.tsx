@@ -1,5 +1,5 @@
 import React, {useMemo, useState} from 'react';
-import {Modal, Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
+import {Alert, Modal, Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
 import {useLyricsStore} from '@/app/store/useLyricsStore';
 import {useSettingsStore} from '@/app/store/useSettingsStore';
 import {useTheme} from '@/core/theme/ThemeContext';
@@ -7,8 +7,15 @@ import {radii, spacing} from '@/core/theme/tokens';
 import {LyricsDisplayMode} from '@/core/types';
 import {CanonicalLyricsDocument, TimingOrigin} from '../canonical/canonicalSchema';
 import {fromCanonicalToLyricsDocument} from '../canonical/lyricsJsonParser';
+import {LyricsDocument} from '../models/lyrics';
+import {lyricsDownloadService} from '../services/lyricsDownloadService';
+import {
+  buildDashLockPhonemeDownloadDocument,
+  buildSuggestedPhonemeJsonFilename,
+} from '../services/lyricsPhonemeExportConverter';
 import {resolveLyricsHierarchyForDisplay} from '../synchronization/lyricsHierarchyResolver';
 import {computeSyncState} from '../synchronization/syncEngine';
+import {CodeViewerPane} from './SourceCodePreviewModal';
 import {SyncLevelSelector} from './SyncLevelSelector';
 import {SynchronizedLyricsView} from './SynchronizedLyricsView';
 
@@ -16,9 +23,16 @@ interface ConvertedLyricsPreviewModalProps {
   visible: boolean;
   onClose: () => void;
   canonicalDoc: CanonicalLyricsDocument;
+  lyricsDoc?: LyricsDocument | null;
 }
 
-type PreviewTab = 'renderer' | 'hierarchy';
+type PreviewTab = 'renderer' | 'hierarchy' | 'json';
+
+function formatConfidenceSuffix(confidence: number | null | undefined): string {
+  return confidence !== null && confidence !== undefined
+    ? ` · ${Math.round(confidence * 100)}%`
+    : '';
+}
 
 function formatOriginTag(origin: TimingOrigin, needsReview?: boolean): {label: string; tone: 'provider' | 'estimated' | 'manual' | 'review'} {
   if (needsReview) return {label: 'Needs Review', tone: 'review'};
@@ -46,6 +60,7 @@ export const ConvertedLyricsPreviewModal: React.FC<ConvertedLyricsPreviewModalPr
   visible,
   onClose,
   canonicalDoc,
+  lyricsDoc,
 }) => {
   const theme = useTheme();
   const lyricsStyle = useSettingsStore(s => s.lyricsStyle);
@@ -57,10 +72,26 @@ export const ConvertedLyricsPreviewModal: React.FC<ConvertedLyricsPreviewModalPr
   const [expandedLines, setExpandedLines] = useState<Record<string, boolean>>({});
   const [expandedWords, setExpandedWords] = useState<Record<string, boolean>>({});
   const [expandedSyls, setExpandedSyls] = useState<Record<string, boolean>>({});
+  const [downloadingJson, setDownloadingJson] = useState(false);
+
+  const phonemeCanonical = useMemo(
+    () => buildDashLockPhonemeDownloadDocument(lyricsDoc ?? null, canonicalDoc),
+    [lyricsDoc, canonicalDoc],
+  );
+
+  const phonemeJsonCode = useMemo(
+    () => JSON.stringify(phonemeCanonical, null, 2),
+    [phonemeCanonical],
+  );
+
+  const phonemeFilename = useMemo(
+    () => buildSuggestedPhonemeJsonFilename(phonemeCanonical),
+    [phonemeCanonical],
+  );
 
   const previewLyricsDoc = useMemo(
-    () => fromCanonicalToLyricsDocument(canonicalDoc),
-    [canonicalDoc],
+    () => fromCanonicalToLyricsDocument(phonemeCanonical),
+    [phonemeCanonical],
   );
 
   const previewSyncState = useMemo(() => {
@@ -87,8 +118,29 @@ export const ConvertedLyricsPreviewModal: React.FC<ConvertedLyricsPreviewModalPr
     setter(prev => ({...prev, [id]: !prev[id]}));
   };
 
-  const mainTrack = canonicalDoc.tracks[0];
+  const handleDownloadPhonemeJson = async () => {
+    setDownloadingJson(true);
+    try {
+      const res = await lyricsDownloadService.downloadConvertedPhonemeJson(
+        lyricsDoc ?? null,
+        canonicalDoc,
+      );
+      Alert.alert(
+        'Phoneme JSON Downloaded',
+        res.safUri
+          ? `Saved ${res.filename} to selected folder & Downloads library.`
+          : `Saved offline copy (${res.filename}) to Downloads library.`,
+      );
+    } catch (e) {
+      Alert.alert('Download Error', (e as Error).message);
+    } finally {
+      setDownloadingJson(false);
+    }
+  };
+
+  const mainTrack = phonemeCanonical.tracks[0];
   const lines = mainTrack?.lines ?? [];
+  const convSummary = phonemeCanonical.processing.conversionSummary;
 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
@@ -101,9 +153,19 @@ export const ConvertedLyricsPreviewModal: React.FC<ConvertedLyricsPreviewModalPr
               Converted Lyrics Preview
             </Text>
             <Text style={{color: theme.textSecondary, fontSize: 11}}>
-              Read-Only · Original provider snapshot preserved
+              Read-Only · Phoneme-level DashLock JSON · Source timings preserved
             </Text>
           </View>
+          <Pressable
+            testID="preview-download-phoneme-json-btn"
+            accessibilityRole="button"
+            disabled={downloadingJson}
+            onPress={handleDownloadPhonemeJson}
+            style={[styles.dlTopBtn, {backgroundColor: theme.accent, opacity: downloadingJson ? 0.65 : 1}]}>
+            <Text style={{color: '#FFFFFF', fontWeight: '900', fontSize: 11}}>
+              {downloadingJson ? 'Saving...' : 'Download JSON'}
+            </Text>
+          </Pressable>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Close Converted Lyrics Preview"
@@ -125,7 +187,7 @@ export const ConvertedLyricsPreviewModal: React.FC<ConvertedLyricsPreviewModalPr
                 borderColor: theme.cardBorder,
               },
             ]}>
-            <Text style={{color: tab === 'renderer' ? '#FFFFFF' : theme.textPrimary, fontWeight: '800', fontSize: 12}}>
+            <Text style={{color: tab === 'renderer' ? '#FFFFFF' : theme.textPrimary, fontWeight: '800', fontSize: 11}}>
               Live Renderer
             </Text>
           </Pressable>
@@ -138,8 +200,22 @@ export const ConvertedLyricsPreviewModal: React.FC<ConvertedLyricsPreviewModalPr
                 borderColor: theme.cardBorder,
               },
             ]}>
-            <Text style={{color: tab === 'hierarchy' ? '#FFFFFF' : theme.textPrimary, fontWeight: '800', fontSize: 12}}>
-              Hierarchy Inspector ({lines.length} Lines)
+            <Text style={{color: tab === 'hierarchy' ? '#FFFFFF' : theme.textPrimary, fontWeight: '800', fontSize: 11}}>
+              Hierarchy ({lines.length})
+            </Text>
+          </Pressable>
+          <Pressable
+            testID="preview-json-code-tab"
+            onPress={() => setTab('json')}
+            style={[
+              styles.tabPill,
+              {
+                backgroundColor: tab === 'json' ? theme.accent : theme.surface,
+                borderColor: theme.cardBorder,
+              },
+            ]}>
+            <Text style={{color: tab === 'json' ? '#FFFFFF' : theme.textPrimary, fontWeight: '800', fontSize: 11}}>
+              JSON Code
             </Text>
           </Pressable>
         </View>
@@ -160,6 +236,21 @@ export const ConvertedLyricsPreviewModal: React.FC<ConvertedLyricsPreviewModalPr
               displayMode={previewMode}
             />
           </View>
+        ) : tab === 'json' ? (
+          <CodeViewerPane
+            code={phonemeJsonCode}
+            formatLabel="DashLock Phoneme JSON"
+            filename={phonemeFilename}
+            subtitle={
+              convSummary
+                ? `Source: ${convSummary.analyzedSourceLevel.toUpperCase()} · LINE ${Math.round(convSummary.lineConfidence * 100)}% · WORD ${Math.round(convSummary.wordConfidence * 100)}% · SYL ${Math.round(convSummary.syllableConfidence * 100)}% · PHN ${Math.round(convSummary.phonemeConfidence * 100)}%`
+                : undefined
+            }
+            onDownload={handleDownloadPhonemeJson}
+            downloadLabel="Download Phoneme JSON"
+            downloading={downloadingJson}
+            downloadTestID="preview-json-tab-download-btn"
+          />
         ) : (
           <ScrollView contentContainerStyle={styles.treeContent}>
             <View style={[styles.trackHeader, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
@@ -167,8 +258,16 @@ export const ConvertedLyricsPreviewModal: React.FC<ConvertedLyricsPreviewModalPr
                 TRACK · {mainTrack?.trackType?.toUpperCase() ?? 'MAIN'} ({mainTrack?.id ?? 'trk'})
               </Text>
               <Text style={{color: theme.textSecondary, fontSize: 11}}>
-                {canonicalDoc.metadata.title} — v{canonicalDoc.metadata.documentVersion ?? 1} · {lines.length} lines
+                {phonemeCanonical.metadata.title} — v{phonemeCanonical.metadata.documentVersion ?? 1} · {lines.length} lines
               </Text>
+              {convSummary ? (
+                <Text style={{color: theme.textMuted, fontSize: 10, fontWeight: '700'}}>
+                  Confidence · LINE {Math.round(convSummary.lineConfidence * 100)}% · WORD{' '}
+                  {Math.round(convSummary.wordConfidence * 100)}% · SYL{' '}
+                  {Math.round(convSummary.syllableConfidence * 100)}% · PHN{' '}
+                  {Math.round(convSummary.phonemeConfidence * 100)}%
+                </Text>
+              ) : null}
             </View>
 
             {lines.map(line => {
@@ -185,6 +284,7 @@ export const ConvertedLyricsPreviewModal: React.FC<ConvertedLyricsPreviewModalPr
                     <View style={[styles.badge, {borderColor: badgeColor(lineOrigin.tone)}]}>
                       <Text style={{color: badgeColor(lineOrigin.tone), fontSize: 10, fontWeight: '700'}}>
                         {lineOrigin.label}
+                        {formatConfidenceSuffix(line.confidence)}
                       </Text>
                     </View>
                   </Pressable>
@@ -208,6 +308,7 @@ export const ConvertedLyricsPreviewModal: React.FC<ConvertedLyricsPreviewModalPr
                               </Text>
                               <Text style={{color: badgeColor(wOrigin.tone), fontSize: 10, fontWeight: '700'}}>
                                 {wOrigin.label}
+                                {formatConfidenceSuffix(word.confidence)}
                               </Text>
                             </Pressable>
 
@@ -232,6 +333,7 @@ export const ConvertedLyricsPreviewModal: React.FC<ConvertedLyricsPreviewModalPr
                                         </Text>
                                         <Text style={{color: badgeColor(sOrigin.tone), fontSize: 10, fontWeight: '700'}}>
                                           {sOrigin.label}
+                                          {formatConfidenceSuffix(syl.confidence)}
                                         </Text>
                                       </Pressable>
 
@@ -294,6 +396,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   title: {fontSize: 17, fontWeight: '900'},
+  dlTopBtn: {paddingHorizontal: 11, paddingVertical: 6, borderRadius: radii.pill},
   closeBtn: {paddingHorizontal: 12, paddingVertical: 6, borderRadius: radii.pill},
   tabRow: {
     flexDirection: 'row',

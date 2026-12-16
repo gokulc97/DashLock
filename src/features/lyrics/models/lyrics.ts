@@ -123,6 +123,7 @@ export interface LyricsProviderCandidate {
   ttmlLyrics?: string;
   yrcLyrics?: string;
   syllableLines?: LyricLine[];
+  rawSourcePayload?: string;
   translationMap?: Record<number, string>;
   isInstrumental?: boolean;
 }

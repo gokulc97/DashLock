@@ -226,6 +226,8 @@ export function fromLyricsDocumentToCanonical(
         sourceTrackId: doc.sourceTrackId ?? doc.id,
         sourceUrl: doc.sourceUrl,
         originalFormat: doc.originalFormat,
+        rawSourceContent:
+          doc.rawSyncedLyrics ?? (doc.syncLevel === 'plain' && doc.plainLyrics ? doc.plainLyrics : undefined),
         language: doc.language || 'en',
         tracks: JSON.parse(JSON.stringify([mainTrack])) as CanonicalTrack[],
       },
@@ -354,6 +356,7 @@ export function fromCanonicalToLyricsDocument(canonical: CanonicalLyricsDocument
     language: canonical.metadata.language,
     confidence: canonical.sync.confidence ?? 0.9,
     plainLyrics: rawLines.map(l => l.text).join('\n'),
+    rawSyncedLyrics: snap?.rawSourceContent,
     lines,
     syncOffsetMs: canonical.sync.offsetMs,
     retrievedAt: Date.parse(snap?.capturedAt ?? canonical.metadata.createdAt) || Date.now(),

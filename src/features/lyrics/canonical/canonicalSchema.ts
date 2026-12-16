@@ -112,11 +112,21 @@ export interface CanonicalSyncSummary {
   confidence: number | null;
 }
 
+export interface PhonemeConversionSummary {
+  analyzedSourceLevel: 'plain' | 'line' | 'word' | 'character' | 'syllable';
+  targetLevel: 'phoneme';
+  lineConfidence: number;
+  wordConfidence: number;
+  syllableConfidence: number;
+  phonemeConfidence: number;
+}
+
 export interface CanonicalProcessingInfo {
   manualCorrectionsCount: number;
   documentVersion?: number;
   lastEditedAt?: string;
   validationWarnings: string[];
+  conversionSummary?: PhonemeConversionSummary;
   originalImportedSnapshot?: {
     provider: string;
     capturedAt: string;
@@ -125,6 +135,7 @@ export interface CanonicalProcessingInfo {
     sourceTrackId?: string;
     sourceUrl?: string;
     originalFormat?: string;
+    rawSourceContent?: string;
     language?: string;
     tracks: CanonicalTrack[];
   };

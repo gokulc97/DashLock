@@ -426,16 +426,40 @@ class DashLockNativeModule(private val reactContext: ReactApplicationContext) :
 
     @ReactMethod
     fun exportLyricsWithSaf(suggestedFilename: String, jsonContent: String, promise: Promise) {
+        launchSafExport(suggestedFilename, jsonContent, "application/json", promise)
+    }
+
+    @ReactMethod
+    fun exportFileWithSaf(
+        suggestedFilename: String,
+        content: String,
+        mimeType: String,
+        promise: Promise
+    ) {
+        launchSafExport(
+            suggestedFilename,
+            content,
+            mimeType.ifBlank { "application/octet-stream" },
+            promise
+        )
+    }
+
+    private fun launchSafExport(
+        suggestedFilename: String,
+        content: String,
+        mimeType: String,
+        promise: Promise
+    ) {
         val activity = reactContext.currentActivity
         if (activity == null) {
             promise.reject("NO_ACTIVITY", "No active Activity for SAF export")
             return
         }
         pendingSafExportPromise = promise
-        pendingSafExportContent = jsonContent
+        pendingSafExportContent = content
         val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
-            type = "application/json"
+            type = mimeType
             putExtra(Intent.EXTRA_TITLE, suggestedFilename)
         }
         activity.startActivityForResult(intent, REQ_SAF_EXPORT)

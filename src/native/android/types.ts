@@ -223,6 +223,7 @@ export interface DashLockNativeInterface {
   deleteLyricsJson(filePath: string): Promise<boolean>;
   renameLyricsJson(filePath: string, newFilename: string): Promise<LocalLyricsFileResult | null>;
   exportLyricsWithSaf(suggestedFilename: string, jsonContent: string): Promise<string | null>;
+  exportFileWithSaf(suggestedFilename: string, content: string, mimeType: string): Promise<string | null>;
   importLyricsWithSaf(): Promise<string | null>;
   pickLocalAudioWithSaf(): Promise<LocalAudioLoadedPayload | null>;
   localAudioControl(

@@ -1,5 +1,5 @@
 import React, {useEffect, useMemo, useState} from 'react';
-import {Image, Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
+import {Alert, Image, Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
 import {NativeStackScreenProps} from '@react-navigation/native-stack';
 import {RootStackParamList} from '@/app/navigation/types';
 import {useLyricsStore} from '@/app/store/useLyricsStore';
@@ -12,7 +12,13 @@ import {formatDurationMs} from '@/core/utils/formatTime';
 import {CanonicalLyricsDocument} from '../canonical/canonicalSchema';
 import {fromCanonicalToLyricsDocument} from '../canonical/lyricsJsonParser';
 import {ConvertedLyricsPreviewModal} from '../components/ConvertedLyricsPreviewModal';
+import {SourceCodePreviewModal} from '../components/SourceCodePreviewModal';
+import {lyricsDownloadService} from '../services/lyricsDownloadService';
 import {lyricsLocalStorageService} from '../services/lyricsLocalStorageService';
+import {
+  buildDashLockPhonemeDownloadDocument,
+  extractSourceRawFile,
+} from '../services/lyricsPhonemeExportConverter';
 import {
   buildLyricsProvenanceReport,
   CapabilitySupportStatus,
@@ -50,6 +56,9 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
     route?.params?.canonicalDocument ?? null,
   );
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [sourceCodeOpen, setSourceCodeOpen] = useState(false);
+  const [downloadingSource, setDownloadingSource] = useState(false);
+  const [downloadingPhonemeJson, setDownloadingPhonemeJson] = useState(false);
   const [capabilitiesExpanded, setCapabilitiesExpanded] = useState(true);
   const [conversionExpanded, setConversionExpanded] = useState(true);
 
@@ -80,6 +89,27 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
   }, [effectiveLyricsDoc, effectiveCanonical, activeDisplayMode]);
 
   const capabilities = useMemo(() => getProviderCapabilitiesCatalog(), []);
+
+  const sourceRawFile = useMemo(
+    () =>
+      extractSourceRawFile(
+        effectiveLyricsDoc,
+        provenance?.convertedCanonical ?? effectiveCanonical,
+      ),
+    [effectiveLyricsDoc, provenance?.convertedCanonical, effectiveCanonical],
+  );
+
+  const phonemeConversion = useMemo(() => {
+    if (!effectiveLyricsDoc && !provenance?.convertedCanonical) return null;
+    try {
+      return buildDashLockPhonemeDownloadDocument(
+        effectiveLyricsDoc,
+        provenance?.convertedCanonical,
+      );
+    } catch {
+      return null;
+    }
+  }, [effectiveLyricsDoc, provenance?.convertedCanonical]);
 
   const sessionMatchesTrack = Boolean(
     session &&
@@ -128,6 +158,50 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
     navigation.navigate('LyricsSyncEditor', {
       filePath: route?.params?.filePath,
     });
+  };
+
+  const handleDownloadPhonemeJson = async () => {
+    if (!provenance) return;
+    setDownloadingPhonemeJson(true);
+    try {
+      const res = await lyricsDownloadService.downloadConvertedPhonemeJson(
+        effectiveLyricsDoc,
+        provenance.convertedCanonical,
+      );
+      const sum = res.canonical.processing.conversionSummary;
+      const confLine = sum
+        ? `\nConfidence — LINE ${Math.round(sum.lineConfidence * 100)}% · WORD ${Math.round(sum.wordConfidence * 100)}% · SYL ${Math.round(sum.syllableConfidence * 100)}% · PHN ${Math.round(sum.phonemeConfidence * 100)}%`
+        : '';
+      Alert.alert(
+        'Phoneme JSON Downloaded',
+        `${res.safUri ? 'Exported via Downloads & saved offline' : 'Saved offline'}: ${res.filename}${confLine}`,
+      );
+    } catch (e) {
+      Alert.alert('Download Error', (e as Error).message);
+    } finally {
+      setDownloadingPhonemeJson(false);
+    }
+  };
+
+  const handleDownloadSourceFile = async () => {
+    if (!provenance) return;
+    setDownloadingSource(true);
+    try {
+      const res = await lyricsDownloadService.downloadRawSourceFile(
+        effectiveLyricsDoc,
+        provenance.convertedCanonical,
+      );
+      Alert.alert(
+        'Source File Downloaded',
+        res.safUri
+          ? `Saved ${res.descriptor.suggestedFilename} (${res.descriptor.formatLabel})`
+          : `Export cancelled for ${res.descriptor.suggestedFilename}`,
+      );
+    } catch (e) {
+      Alert.alert('Source Download Error', (e as Error).message);
+    } finally {
+      setDownloadingSource(false);
+    }
   };
 
   const convLines = provenance?.convertedCanonical.tracks[0]?.lines ?? [];
@@ -231,6 +305,41 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
                   : 'Live Network'
               }
             />
+            {sourceRawFile ? (
+              <View style={[styles.sourceActionsRow, {borderTopColor: theme.cardBorder}]}>
+                <Pressable
+                  testID="source-code-preview-btn"
+                  accessibilityRole="button"
+                  accessibilityLabel="Preview Source Code"
+                  onPress={() => setSourceCodeOpen(true)}
+                  style={[styles.iconActionBtn, {backgroundColor: theme.surfaceElevated, borderColor: theme.cardBorder}]}>
+                  <EyeIcon size={15} color={theme.textPrimary} />
+                  <Text style={{color: theme.textPrimary, fontSize: 12, fontWeight: '800'}}>
+                    Preview Code (.{sourceRawFile.extension.toUpperCase()})
+                  </Text>
+                </Pressable>
+                <Pressable
+                  testID="source-file-download-btn"
+                  accessibilityRole="button"
+                  accessibilityLabel="Download Source File"
+                  disabled={downloadingSource}
+                  onPress={handleDownloadSourceFile}
+                  style={[
+                    styles.iconActionBtn,
+                    {
+                      backgroundColor: theme.surfaceElevated,
+                      borderColor: theme.accent,
+                      opacity: downloadingSource ? 0.6 : 1,
+                    },
+                  ]}>
+                  <Text style={{color: theme.accent, fontSize: 12, fontWeight: '800'}}>
+                    {downloadingSource
+                      ? 'Saving...'
+                      : `Download .${sourceRawFile.extension.toUpperCase()}`}
+                  </Text>
+                </Pressable>
+              </View>
+            ) : null}
           </View>
 
           {/* SECTION C – Provider Synchronization Capabilities */}
@@ -418,6 +527,24 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
                   </Text>
                 </Pressable>
                 <Pressable
+                  testID="converted-phoneme-download-btn"
+                  accessibilityRole="button"
+                  accessibilityLabel="Download Phoneme JSON"
+                  disabled={downloadingPhonemeJson}
+                  onPress={handleDownloadPhonemeJson}
+                  style={[
+                    styles.iconActionBtn,
+                    {
+                      backgroundColor: theme.surfaceElevated,
+                      borderColor: theme.accent,
+                      opacity: downloadingPhonemeJson ? 0.6 : 1,
+                    },
+                  ]}>
+                  <Text style={{color: theme.accent, fontSize: 12, fontWeight: '800'}}>
+                    {downloadingPhonemeJson ? 'Saving...' : 'Download JSON'}
+                  </Text>
+                </Pressable>
+                <Pressable
                   testID="converted-lyrics-edit-btn"
                   accessibilityRole="button"
                   accessibilityLabel="Edit Converted Lyrics"
@@ -429,6 +556,20 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
                 </Pressable>
               </View>
             </View>
+
+            {phonemeConversion?.processing.conversionSummary ? (
+              <View style={[styles.confidenceStrip, {backgroundColor: theme.surfaceElevated, borderColor: theme.cardBorder}]}>
+                <Text style={{color: theme.textSecondary, fontSize: 11, fontWeight: '800'}}>
+                  Phoneme JSON Export Confidence (Source: {phonemeConversion.processing.conversionSummary.analyzedSourceLevel.toUpperCase()})
+                </Text>
+                <Text style={{color: theme.accent, fontSize: 11, fontWeight: '800'}}>
+                  LINE {Math.round(phonemeConversion.processing.conversionSummary.lineConfidence * 100)}% · WORD{' '}
+                  {Math.round(phonemeConversion.processing.conversionSummary.wordConfidence * 100)}% · SYL{' '}
+                  {Math.round(phonemeConversion.processing.conversionSummary.syllableConfidence * 100)}% · PHN{' '}
+                  {Math.round(phonemeConversion.processing.conversionSummary.phonemeConfidence * 100)}%
+                </Text>
+              </View>
+            ) : null}
 
             <View style={styles.hierarchyPills}>
               {provenance.levelReports.map(rep => (
@@ -472,8 +613,21 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
           visible={previewOpen}
           onClose={() => setPreviewOpen(false)}
           canonicalDoc={provenance.convertedCanonical}
+          lyricsDoc={effectiveLyricsDoc}
         />
       )}
+      <SourceCodePreviewModal
+        visible={sourceCodeOpen}
+        onClose={() => setSourceCodeOpen(false)}
+        descriptor={sourceRawFile}
+        title={
+          effectiveLyricsDoc
+            ? `${effectiveLyricsDoc.title} — Source File`
+            : 'Source Lyrics Code'
+        }
+        onDownload={handleDownloadSourceFile}
+        downloading={downloadingSource}
+      />
     </View>
   );
 };
@@ -575,10 +729,26 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    flexWrap: 'wrap',
     gap: 8,
   },
   convertedHeading: {fontSize: 16, fontWeight: '900'},
-  convertedActions: {flexDirection: 'row', alignItems: 'center', gap: 8},
+  convertedActions: {flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8},
+  sourceActionsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    paddingTop: 10,
+    marginTop: 4,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  confidenceStrip: {
+    borderWidth: 1,
+    borderRadius: radii.sm,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    gap: 3,
+  },
   iconActionBtn: {
     flexDirection: 'row',
     alignItems: 'center',

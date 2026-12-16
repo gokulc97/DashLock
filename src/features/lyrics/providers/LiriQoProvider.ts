@@ -196,6 +196,7 @@ export class LiriQoProvider implements ILyricsProvider {
           language: data.language,
           plainLyrics: mappedLines.map(l => l.text).join('\n'),
           syllableLines: mappedLines,
+          rawSourcePayload: JSON.stringify(data, null, 2),
         },
       ];
     }

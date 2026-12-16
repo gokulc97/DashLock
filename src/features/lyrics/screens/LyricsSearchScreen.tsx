@@ -6,9 +6,14 @@ import {useLyricsStore} from '@/app/store/useLyricsStore';
 import {useMusicStore} from '@/app/store/useMusicStore';
 import {useTheme} from '@/core/theme/ThemeContext';
 import {radii, spacing} from '@/core/theme/tokens';
+import {SourceCodePreviewModal} from '../components/SourceCodePreviewModal';
 import {fromLyricsDocumentToCanonical} from '../canonical/lyricsJsonParser';
 import {lyricsDownloadService} from '../services/lyricsDownloadService';
 import {lyricsExportService} from '../services/lyricsExportService';
+import {
+  extractSourceRawFile,
+  SourceRawFileDescriptor,
+} from '../services/lyricsPhonemeExportConverter';
 import {lyricsSearchService, ProviderSearchCardState} from '../services/lyricsSearchService';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'LyricsSearch'>;
@@ -24,6 +29,8 @@ export const LyricsSearchScreen: React.FC<Props> = ({navigation}) => {
   const [cards, setCards] = useState<ProviderSearchCardState[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [sourcePreviewDesc, setSourcePreviewDesc] = useState<SourceRawFileDescriptor | null>(null);
+  const [downloadingSource, setDownloadingSource] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
 
   const handleSearch = async () => {
@@ -73,6 +80,42 @@ export const LyricsSearchScreen: React.FC<Props> = ({navigation}) => {
   const handleOpenInEditor = async (doc: Parameters<typeof lyricsDownloadService.downloadProviderDocument>[0]) => {
     const res = await lyricsDownloadService.downloadProviderDocument(doc);
     navigation.navigate('LyricsSyncEditor', {filePath: res.filePath});
+  };
+
+  const handleDownloadPhonemeJson = async (
+    doc: Parameters<typeof lyricsDownloadService.downloadProviderDocument>[0],
+  ) => {
+    try {
+      const res = await lyricsDownloadService.downloadConvertedPhonemeJson(doc);
+      setFeedback(`Phoneme JSON saved: ${res.filename}`);
+      Alert.alert(
+        'Phoneme JSON Downloaded',
+        res.safUri
+          ? `Saved ${res.filename} to Library & selected folder.`
+          : `Saved offline copy ${res.filename} to Library.`,
+      );
+    } catch (e) {
+      Alert.alert('Phoneme JSON Error', (e as Error).message);
+    }
+  };
+
+  const handleDownloadDescriptor = async (descriptor: SourceRawFileDescriptor) => {
+    setDownloadingSource(true);
+    try {
+      const uri = await lyricsExportService.exportRawContentToUserFolder(
+        descriptor.suggestedFilename,
+        descriptor.content,
+        descriptor.mimeType,
+      );
+      if (uri) {
+        setFeedback(`Downloaded source: ${descriptor.suggestedFilename}`);
+        Alert.alert('Source Downloaded', `Saved ${descriptor.suggestedFilename}`);
+      }
+    } catch (e) {
+      Alert.alert('Source Download Error', (e as Error).message);
+    } finally {
+      setDownloadingSource(false);
+    }
   };
 
   const statusColor = (status: ProviderSearchCardState['status']) => {
@@ -195,11 +238,31 @@ export const LyricsSearchScreen: React.FC<Props> = ({navigation}) => {
                   style={[styles.actionBtn, {backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.cardBorder}]}>
                   <Text style={{color: theme.textSecondary, fontSize: 12, fontWeight: '700'}}>Export</Text>
                 </Pressable>
+                <Pressable
+                  onPress={() => handleDownloadPhonemeJson(item.document)}
+                  style={[styles.actionBtn, {backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.accent}]}>
+                  <Text style={{color: theme.accent, fontSize: 12, fontWeight: '800'}}>Phoneme JSON</Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => setSourcePreviewDesc(extractSourceRawFile(item.document))}
+                  style={[styles.actionBtn, {backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.cardBorder}]}>
+                  <Text style={{color: theme.textPrimary, fontSize: 12, fontWeight: '700'}}>Source Code</Text>
+                </Pressable>
               </View>
             </View>
           ))}
         </View>
       ))}
+
+      <SourceCodePreviewModal
+        visible={Boolean(sourcePreviewDesc)}
+        onClose={() => setSourcePreviewDesc(null)}
+        descriptor={sourcePreviewDesc}
+        onDownload={() => {
+          if (sourcePreviewDesc) handleDownloadDescriptor(sourcePreviewDesc);
+        }}
+        downloading={downloadingSource}
+      />
     </ScrollView>
   );
 };

@@ -31,6 +31,14 @@ import {LyricsAnimationStudioScreen} from '@/features/lyrics/screens/LyricsAnima
 import {LyricsDetailsScreen} from '@/features/lyrics/screens/LyricsDetailsScreen';
 import {LyricsSyncEditorScreen} from '@/features/lyrics/screens/LyricsSyncEditorScreen';
 import {SynchronizedLyricsView} from '@/features/lyrics/components/SynchronizedLyricsView';
+import {validateCanonicalDocument} from '@/features/lyrics/canonical/lyricsJsonValidator';
+import {
+  buildDashLockPhonemeDownloadDocument,
+  extractSourceRawFile,
+} from '@/features/lyrics/services/lyricsPhonemeExportConverter';
+import {lyricsDownloadService} from '@/features/lyrics/services/lyricsDownloadService';
+import {lyricsLocalStorageService} from '@/features/lyrics/services/lyricsLocalStorageService';
+import {DashLockNative} from '@/native/android/DashLockNative';
 import {
   buildLyricsProvenanceReport,
   getProviderCapabilitiesCatalog,
@@ -405,6 +413,256 @@ describe('Lyrics Provenance, Info Page, Read-Only Preview & 4-Level Hierarchical
     } finally {
       if (studioTree) act(() => studioTree!.unmount());
       useSettingsStore.getState().updateLyricsStyle({modeColors: undefined});
+    }
+  });
+
+  it('converts line, word, syllable, and plain sources to Phoneme JSON with exact confidence (1 source / 0 generated)', () => {
+    // 1. Line-only source (LRCLIB .lrc) -> LINE = 1, WORD/SYLLABLE/PHONEME = 0
+    const lineDoc: LyricsDocument = {
+      ...sampleLrclibDoc,
+      rawSyncedLyrics: '[00:01.00] Under the moonlight\n[00:05.00] We watch the stars align',
+    };
+    const fromLine = buildDashLockPhonemeDownloadDocument(lineDoc);
+    const fromLineVal = validateCanonicalDocument(fromLine);
+    expect(fromLineVal.valid).toBe(true);
+    expect(fromLineVal.errors).toEqual([]);
+    expect(fromLine.sync.granularity).toBe('phoneme');
+    expect(fromLine.processing.conversionSummary).toEqual({
+      analyzedSourceLevel: 'line',
+      targetLevel: 'phoneme',
+      lineConfidence: 1,
+      wordConfidence: 0,
+      syllableConfidence: 0,
+      phonemeConfidence: 0,
+    });
+    const flLine0 = fromLine.tracks[0]!.lines[0]!;
+    expect(flLine0.startMs).toBe(1000);
+    expect(flLine0.endMs).toBe(4500);
+    expect(flLine0.confidence).toBe(1);
+    expect(flLine0.words[0]!.confidence).toBe(0);
+    expect(flLine0.words[0]!.timingOrigin).toBe('estimated');
+    expect(flLine0.words[0]!.syllables[0]!.confidence).toBe(0);
+    expect(flLine0.words[0]!.syllables[0]!.phonemes[0]!.confidence).toBe(0);
+
+    // 2. Word-level source -> LINE = 1, WORD = 1 (source timings kept), SYLLABLE/PHONEME = 0
+    const wordDoc: LyricsDocument = {
+      id: 'elrc:99',
+      title: 'Night Glow',
+      artist: 'Prism',
+      durationMs: 90_000,
+      provider: 'lrclib',
+      originalFormat: 'ELRC',
+      originalSyncLevel: 'word',
+      originalTimingSource: 'native',
+      syncLevel: 'word',
+      timingSource: 'native',
+      language: 'en',
+      confidence: 0.9,
+      plainLyrics: 'Golden sky',
+      lines: [
+        {
+          index: 0,
+          text: 'Golden sky',
+          startTimeMs: 2000,
+          endTimeMs: 5200,
+          timingOrigin: 'provider',
+          words: [
+            {text: 'Golden', startTimeMs: 2000, endTimeMs: 3900, timingOrigin: 'provider'},
+            {text: 'sky', startTimeMs: 3900, endTimeMs: 5200, timingOrigin: 'provider'},
+          ],
+        },
+      ],
+      retrievedAt: Date.now(),
+    };
+    const fromWord = buildDashLockPhonemeDownloadDocument(wordDoc);
+    expect(validateCanonicalDocument(fromWord).valid).toBe(true);
+    expect(fromWord.processing.conversionSummary).toEqual({
+      analyzedSourceLevel: 'word',
+      targetLevel: 'phoneme',
+      lineConfidence: 1,
+      wordConfidence: 1,
+      syllableConfidence: 0,
+      phonemeConfidence: 0,
+    });
+    expect(fromWord.tracks[0]!.lines[0]!.words[0]!.startMs).toBe(2000);
+    expect(fromWord.tracks[0]!.lines[0]!.words[0]!.endMs).toBe(3900);
+    expect(fromWord.tracks[0]!.lines[0]!.words[0]!.confidence).toBe(1);
+    expect(fromWord.tracks[0]!.lines[0]!.words[0]!.syllables[0]!.confidence).toBe(0);
+    expect(fromWord.tracks[0]!.lines[0]!.words[0]!.syllables[0]!.phonemes[0]!.confidence).toBe(0);
+
+    // 3. Syllable-level source (TTML) -> LINE/WORD/SYLLABLE = 1, only PHONEME = 0
+    const sylDoc: LyricsDocument = {
+      id: 'liriqo:apple:1',
+      title: 'Midnight Echo',
+      artist: 'Aurora',
+      durationMs: 120_000,
+      provider: 'liriqo:apple',
+      originalFormat: 'TTML',
+      originalSyncLevel: 'syllable',
+      originalTimingSource: 'native',
+      syncLevel: 'syllable',
+      timingSource: 'native',
+      language: 'en',
+      confidence: 0.96,
+      plainLyrics: 'beautiful',
+      rawSyncedLyrics: '<tt xml:lang="en"><body><div><p begin="1.0s" end="2.2s"><span>beau</span></p></div></body></tt>',
+      lines: [
+        {
+          index: 0,
+          text: 'beautiful',
+          startTimeMs: 1000,
+          endTimeMs: 2200,
+          timingOrigin: 'provider',
+          words: [
+            {
+              text: 'beautiful',
+              startTimeMs: 1000,
+              endTimeMs: 2200,
+              timingOrigin: 'provider',
+              syllables: [
+                {text: 'beau', startTimeMs: 1000, endTimeMs: 1500, confidence: 0.95, source: 'native', timingOrigin: 'provider'},
+                {text: 'ti', startTimeMs: 1500, endTimeMs: 1750, confidence: 0.95, source: 'native', timingOrigin: 'provider'},
+                {text: 'ful', startTimeMs: 1750, endTimeMs: 2200, confidence: 0.95, source: 'native', timingOrigin: 'provider'},
+              ],
+            },
+          ],
+        },
+      ],
+      retrievedAt: Date.now(),
+    };
+    const fromSyl = buildDashLockPhonemeDownloadDocument(sylDoc);
+    expect(validateCanonicalDocument(fromSyl).valid).toBe(true);
+    expect(fromSyl.processing.conversionSummary).toEqual({
+      analyzedSourceLevel: 'syllable',
+      targetLevel: 'phoneme',
+      lineConfidence: 1,
+      wordConfidence: 1,
+      syllableConfidence: 1,
+      phonemeConfidence: 0,
+    });
+    const syls = fromSyl.tracks[0]!.lines[0]!.words[0]!.syllables;
+    expect(syls[0]!.startMs).toBe(1000);
+    expect(syls[0]!.endMs).toBe(1500);
+    expect(syls[0]!.confidence).toBe(1);
+    expect(syls[1]!.confidence).toBe(1);
+    expect(syls[0]!.phonemes.length).toBeGreaterThan(0);
+    expect(syls[0]!.phonemes[0]!.confidence).toBe(0);
+
+    // 4. Plain text source -> all generated segments = 0 confidence
+    const plainDoc: LyricsDocument = {
+      id: 'ovh:1',
+      title: 'Plain Song',
+      artist: 'Solo',
+      durationMs: 12_000,
+      provider: 'lyricsovh',
+      originalFormat: 'Plain Text',
+      originalSyncLevel: 'plain',
+      originalTimingSource: 'none',
+      syncLevel: 'plain',
+      timingSource: 'none',
+      language: 'en',
+      confidence: 0.8,
+      plainLyrics: 'Hello world',
+      lines: [{index: 0, text: 'Hello world', startTimeMs: 0, endTimeMs: 0}],
+      retrievedAt: Date.now(),
+    };
+    const fromPlain = buildDashLockPhonemeDownloadDocument(plainDoc);
+    expect(validateCanonicalDocument(fromPlain).valid).toBe(true);
+    expect(fromPlain.processing.conversionSummary).toEqual({
+      analyzedSourceLevel: 'plain',
+      targetLevel: 'phoneme',
+      lineConfidence: 0,
+      wordConfidence: 0,
+      syllableConfidence: 0,
+      phonemeConfidence: 0,
+    });
+  });
+
+  it('extracts & downloads source files (.lrc/.ttml/.txt) and converted Phoneme JSON, and renders code preview on Info screen', async () => {
+    const rawLrc = '[ar:Luna Echo]\n[ti:Starlight Horizon]\n[00:01.00] Under the moonlight';
+    const rawTtml = '<tt xml:lang="en"><body><div><p begin="1.0s" end="4.5s">Under</p></div></body></tt>';
+
+    const lrcDescriptor = extractSourceRawFile({
+      ...sampleLrclibDoc,
+      rawSyncedLyrics: rawLrc,
+    });
+    expect(lrcDescriptor?.extension).toBe('lrc');
+    expect(lrcDescriptor?.formatLabel).toBe('LRC');
+    expect(lrcDescriptor?.content).toBe(rawLrc);
+    expect(lrcDescriptor?.isReconstructed).toBe(false);
+
+    const ttmlDescriptor = extractSourceRawFile({
+      ...sampleLrclibDoc,
+      originalFormat: 'TTML',
+      rawSyncedLyrics: rawTtml,
+    });
+    expect(ttmlDescriptor?.extension).toBe('ttml');
+    expect(ttmlDescriptor?.formatLabel).toBe('TTML');
+
+    // Service download methods save Phoneme JSON & raw source via SAF
+    const safSpy = jest.spyOn(DashLockNative, 'exportFileWithSaf');
+    const docWithRaw: LyricsDocument = {
+      ...sampleLrclibDoc,
+      rawSyncedLyrics: rawLrc,
+    };
+
+    const jsonDownload = await lyricsDownloadService.downloadConvertedPhonemeJson(docWithRaw);
+    expect(jsonDownload.filename).toContain('_Phoneme_DashLock.json');
+    expect(jsonDownload.safUri).toContain('content://mock-saf/');
+    expect(jsonDownload.canonical.processing.conversionSummary?.lineConfidence).toBe(1);
+    expect(jsonDownload.canonical.processing.conversionSummary?.phonemeConfidence).toBe(0);
+    await lyricsLocalStorageService.deleteDocument(jsonDownload.filePath);
+
+    const srcDownload = await lyricsDownloadService.downloadRawSourceFile(docWithRaw);
+    expect(srcDownload.descriptor.extension).toBe('lrc');
+    expect(srcDownload.safUri).toBe('content://mock-saf/Luna_Echo_Starlight_Horizon.lrc');
+    expect(safSpy).toHaveBeenCalledWith(
+      'Luna_Echo_Starlight_Horizon.lrc',
+      rawLrc,
+      'application/octet-stream',
+    );
+    safSpy.mockRestore();
+
+    // Render LyricsDetailsScreen -> open Source Code preview modal AND Converted JSON Code tab
+    useLyricsStore.getState().setDocument(docWithRaw, 'word');
+    const mockNav = {goBack: jest.fn(), navigate: jest.fn()} as any;
+    const mockRoute = {key: 'LyricsDetails', name: 'LyricsDetails'} as any;
+
+    let tree: renderer.ReactTestRenderer | null = null;
+    try {
+      act(() => {
+        tree = renderer.create(
+          React.createElement(LyricsDetailsScreen, {navigation: mockNav, route: mockRoute}),
+        );
+      });
+
+      const sourcePreviewBtn = tree!.root
+        .findAllByType(Pressable)
+        .find(n => n.props.testID === 'source-code-preview-btn');
+      expect(sourcePreviewBtn).toBeTruthy();
+      act(() => sourcePreviewBtn!.props.onPress());
+
+      const sourceModal = tree!.root.findByProps({testID: 'source-code-preview-modal'});
+      expect(sourceModal).toBeTruthy();
+      const codeTextNode = tree!.root.findByProps({testID: 'source-code-viewer-text'});
+      expect(String(codeTextNode.props.children)).toContain('[00:01.00] Under the moonlight');
+
+      // Open Converted Preview Modal -> switch to JSON Code tab
+      const previewEye = tree!.root
+        .findAllByType(Pressable)
+        .find(n => n.props.testID === 'converted-lyrics-preview-eye');
+      act(() => previewEye!.props.onPress());
+      const jsonCodeTab = tree!.root
+        .findAllByType(Pressable)
+        .find(n => n.props.testID === 'preview-json-code-tab');
+      expect(jsonCodeTab).toBeTruthy();
+      act(() => jsonCodeTab!.props.onPress());
+
+      const convertedTexts = tree!.root.findAllByType('Text' as any).map(n => extractText(n.children));
+      expect(convertedTexts.some(t => t.includes('"confidence": 1'))).toBe(true);
+      expect(convertedTexts.some(t => t.includes('"confidence": 0'))).toBe(true);
+    } finally {
+      if (tree) act(() => tree!.unmount());
     }
   });
 });

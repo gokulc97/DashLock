@@ -7,8 +7,14 @@ import {useTheme} from '@/core/theme/ThemeContext';
 import {radii, spacing} from '@/core/theme/tokens';
 import {LocalLyricsIndexItem} from '../canonical/canonicalSchema';
 import {fromCanonicalToLyricsDocument} from '../canonical/lyricsJsonParser';
+import {SourceCodePreviewModal} from '../components/SourceCodePreviewModal';
+import {lyricsDownloadService} from '../services/lyricsDownloadService';
 import {lyricsExportService} from '../services/lyricsExportService';
 import {lyricsLocalStorageService} from '../services/lyricsLocalStorageService';
+import {
+  extractSourceRawFile,
+  SourceRawFileDescriptor,
+} from '../services/lyricsPhonemeExportConverter';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'LyricsLibrary'>;
 
@@ -25,6 +31,8 @@ export const LyricsLibraryScreen: React.FC<Props> = ({navigation}) => {
   const [sortBy, setSortBy] = useState<SortBy>('date');
   const [renameTarget, setRenameTarget] = useState<LocalLyricsIndexItem | null>(null);
   const [renameText, setRenameText] = useState('');
+  const [sourcePreviewDesc, setSourcePreviewDesc] = useState<SourceRawFileDescriptor | null>(null);
+  const [downloadingSource, setDownloadingSource] = useState(false);
 
   const loadLibrary = useCallback(async () => {
     const list = await lyricsLocalStorageService.listAll();
@@ -72,6 +80,50 @@ export const LyricsLibraryScreen: React.FC<Props> = ({navigation}) => {
       if (res.uri) Alert.alert('Exported', 'Saved Canonical JSON to your selected folder.');
     } catch (e) {
       Alert.alert('Export Error', (e as Error).message);
+    }
+  };
+
+  const handleDownloadPhonemeJson = async (item: LocalLyricsIndexItem) => {
+    const canonical = await lyricsLocalStorageService.loadDocument(item.filePath);
+    if (!canonical) return;
+    try {
+      const res = await lyricsDownloadService.downloadConvertedPhonemeJson(
+        fromCanonicalToLyricsDocument(canonical),
+        canonical,
+      );
+      await loadLibrary();
+      Alert.alert(
+        'Phoneme JSON Downloaded',
+        res.safUri
+          ? `Saved ${res.filename} to Library & selected folder.`
+          : `Saved offline copy ${res.filename} to Library.`,
+      );
+    } catch (e) {
+      Alert.alert('Phoneme JSON Error', (e as Error).message);
+    }
+  };
+
+  const handlePreviewSourceCode = async (item: LocalLyricsIndexItem) => {
+    const canonical = await lyricsLocalStorageService.loadDocument(item.filePath);
+    if (!canonical) return;
+    setSourcePreviewDesc(
+      extractSourceRawFile(fromCanonicalToLyricsDocument(canonical), canonical),
+    );
+  };
+
+  const handleDownloadSourceDescriptor = async (desc: SourceRawFileDescriptor) => {
+    setDownloadingSource(true);
+    try {
+      const uri = await lyricsExportService.exportRawContentToUserFolder(
+        desc.suggestedFilename,
+        desc.content,
+        desc.mimeType,
+      );
+      if (uri) Alert.alert('Source Downloaded', `Saved ${desc.suggestedFilename}`);
+    } catch (e) {
+      Alert.alert('Download Error', (e as Error).message);
+    } finally {
+      setDownloadingSource(false);
     }
   };
 
@@ -251,6 +303,16 @@ export const LyricsLibraryScreen: React.FC<Props> = ({navigation}) => {
                 <Text style={{color: theme.textSecondary, fontSize: 12, fontWeight: '700'}}>Export</Text>
               </Pressable>
               <Pressable
+                onPress={() => handleDownloadPhonemeJson(item)}
+                style={[styles.actionBtn, {backgroundColor: theme.surfaceElevated, borderColor: theme.accent, borderWidth: 1}]}>
+                <Text style={{color: theme.accent, fontSize: 12, fontWeight: '800'}}>Phoneme JSON</Text>
+              </Pressable>
+              <Pressable
+                onPress={() => handlePreviewSourceCode(item)}
+                style={[styles.actionBtn, {backgroundColor: theme.surfaceElevated, borderColor: theme.cardBorder, borderWidth: 1}]}>
+                <Text style={{color: theme.textPrimary, fontSize: 12, fontWeight: '700'}}>Source Code</Text>
+              </Pressable>
+              <Pressable
                 onPress={() => {
                   setRenameTarget(item);
                   setRenameText(item.filename.replace(/\.json$/i, ''));
@@ -267,6 +329,16 @@ export const LyricsLibraryScreen: React.FC<Props> = ({navigation}) => {
           </View>
         ))
       )}
+
+      <SourceCodePreviewModal
+        visible={Boolean(sourcePreviewDesc)}
+        onClose={() => setSourcePreviewDesc(null)}
+        descriptor={sourcePreviewDesc}
+        onDownload={() => {
+          if (sourcePreviewDesc) handleDownloadSourceDescriptor(sourcePreviewDesc);
+        }}
+        downloading={downloadingSource}
+      />
     </ScrollView>
   );
 };

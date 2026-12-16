@@ -251,6 +251,8 @@ export class LyricsDiscoveryEngine {
         language: candidate.language ?? detectLyricsLanguage(plain),
         confidence,
         plainLyrics: plain,
+        rawSyncedLyrics:
+          candidate.rawSourcePayload ?? JSON.stringify(candidate.syllableLines, null, 2),
         lines: candidate.syllableLines,
         isInstrumental: candidate.isInstrumental,
         retrievedAt: Date.now(),

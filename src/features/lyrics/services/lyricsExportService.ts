@@ -30,6 +30,17 @@ export const lyricsExportService = {
     return {uri, warnings: val.warnings};
   },
 
+  async exportRawContentToUserFolder(
+    suggestedFilename: string,
+    content: string,
+    mimeType: string,
+  ): Promise<string | null> {
+    if (!content.trim()) {
+      throw new Error('Source lyrics file is empty');
+    }
+    return DashLockNative.exportFileWithSaf(suggestedFilename, content, mimeType);
+  },
+
   async importFromUserFolder(): Promise<{
     document: CanonicalLyricsDocument;
     filePath: string;

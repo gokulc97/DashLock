@@ -303,6 +303,16 @@ export class MockDashLockNativeBridge implements DashLockNativeInterface {
     return path;
   }
 
+  async exportFileWithSaf(
+    suggestedFilename: string,
+    content: string,
+    _mimeType: string,
+  ): Promise<string | null> {
+    const path = `content://mock-saf/${suggestedFilename}`;
+    this.mockFiles.set(path, content);
+    return path;
+  }
+
   async importLyricsWithSaf(): Promise<string | null> {
     return null;
   }
