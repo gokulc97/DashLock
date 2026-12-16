@@ -163,6 +163,7 @@ export const KaraokeLineText: React.FC<KaraokeLineTextProps> = ({
     return (
       <View style={styles.nativeContainer}>
         <NativeKaraokeLineView
+          key={fontFamily || 'system'}
           style={styles.nativeView}
           text={spec.fullText}
           syllables={nativeRanges}

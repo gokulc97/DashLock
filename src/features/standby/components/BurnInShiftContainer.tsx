@@ -1,11 +1,11 @@
 import React, {useEffect, useState} from 'react';
-import {View, ViewStyle} from 'react-native';
+import {StyleProp, View, ViewStyle} from 'react-native';
 
 interface BurnInShiftContainerProps {
   enabled: boolean;
   intervalMs?: number;
   maxOffsetPx?: number;
-  style?: ViewStyle;
+  style?: StyleProp<ViewStyle>;
   children: React.ReactNode;
 }
 

@@ -6,6 +6,7 @@ import {useLyricsStore} from '@/app/store/useLyricsStore';
 import {useMusicStore} from '@/app/store/useMusicStore';
 import {useSettingsStore} from '@/app/store/useSettingsStore';
 import {EyeIcon} from '@/core/components/LyricsIcons';
+import {useSafeInsets} from '@/core/hooks/useSafeInsets';
 import {useTheme} from '@/core/theme/ThemeContext';
 import {radii, spacing} from '@/core/theme/tokens';
 import {formatDurationMs} from '@/core/utils/formatTime';
@@ -45,6 +46,7 @@ function formatTimestampIso(iso: string): string {
  */
 export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
   const theme = useTheme();
+  const insets = useSafeInsets();
   const storeDoc = useLyricsStore(s => s.document);
   const storeCanonical = useLyricsStore(s => s.canonicalDocument);
   const fromCache = useLyricsStore(s => s.fromCache);
@@ -207,7 +209,16 @@ export const LyricsDetailsScreen: React.FC<Props> = ({navigation, route}) => {
   const convLines = provenance?.convertedCanonical.tracks[0]?.lines ?? [];
 
   return (
-    <View style={[styles.container, {backgroundColor: theme.background}]}>
+    <View
+      style={[
+        styles.container,
+        {
+          backgroundColor: theme.background,
+          paddingTop: Math.max(36, insets.top + 8),
+          paddingLeft: insets.left,
+          paddingRight: insets.right,
+        },
+      ]}>
       <View style={styles.header}>
         <Pressable onPress={() => navigation.goBack()}>
           <Text style={[styles.backBtn, {color: theme.textSecondary}]}>← Back</Text>

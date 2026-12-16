@@ -13,6 +13,7 @@ import {
   WidgetConfig,
 } from '@/core/types';
 import {DashLockNative} from '@/native/android/DashLockNative';
+import {normalizeLyricsFontFamily} from '@/features/lyrics/synchronization/lyricsFontResolver';
 import {normalizeVisualEffectType} from '@/features/standby/utils/lyricsEnergy';
 import {readJsonStorage, writeJsonStorage} from '@/services/storage/mmkvStorage';
 import {create} from 'zustand';
@@ -122,15 +123,18 @@ const rawInitialPersisted: PersistedSettings = readJsonStorage<PersistedSettings
   lyricsFontDefaultedV1: true,
 });
 
-// Upgrade legacy saved 'system' font and removed legacy visual effect presets once
-const upgradedFontStyle =
-  !rawInitialPersisted.lyricsFontDefaultedV1 &&
-  rawInitialPersisted.lyricsStyle?.fontFamily === 'system'
-    ? {
-        ...rawInitialPersisted.lyricsStyle,
-        fontFamily: 'poppins' as const,
-      }
-    : rawInitialPersisted.lyricsStyle;
+const rawStyle: LyricsStyleSettings = {
+  ...DEFAULT_LYRICS_STYLE,
+  ...(rawInitialPersisted.lyricsStyle ?? {}),
+};
+
+const upgradedFontStyle: LyricsStyleSettings = {
+  ...rawStyle,
+  fontFamily:
+    !rawInitialPersisted.lyricsFontDefaultedV1 && rawStyle.fontFamily === 'system'
+      ? 'poppins'
+      : normalizeLyricsFontFamily(rawStyle.fontFamily),
+};
 
 const upgradedVisualEffects: VisualEffectsSettings = {
   ...DEFAULT_VISUAL_EFFECTS,

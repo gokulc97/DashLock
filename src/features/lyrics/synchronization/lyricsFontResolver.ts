@@ -52,27 +52,71 @@ export const LYRICS_FONT_OPTIONS: readonly LyricsFontOption[] = [
   },
 ];
 
-const ENGLISH_LANG_CODES = new Set(['en', 'eng']);
+const EXPLICIT_NON_ENGLISH_LATIN_LANGS = new Set([
+  'es',
+  'fr',
+  'de',
+  'pt',
+  'it',
+  'nl',
+  'sv',
+  'no',
+  'da',
+  'fi',
+  'pl',
+  'tr',
+  'vi',
+  'id',
+  'ms',
+  'tl',
+  'ro',
+  'cs',
+  'hu',
+]);
 
 // Non-Latin scripts: Greek, Cyrillic, Armenian, Hebrew, Arabic, Indic (Devanagari/Tamil/etc.),
 // Thai/Lao/Myanmar, Georgian, Ethiopic, Hangul, CJK Kana/Hanzi, etc.
 const NON_LATIN_SCRIPT_REGEX =
   /[\u0370-\u1DFF\u2C00-\uD7FF\uF900-\uFAFF\uFB00-\uFDFF\uFE70-\uFEFF]/;
+const NON_ENGLISH_LATIN_DIACRITIC_REGEX = /[\u00C0-\u024F]/;
 const ASCII_LETTER_REGEX = /[A-Za-z]/;
+
+export function normalizeLyricsFontFamily(raw?: string | null): LyricsFontFamily {
+  switch ((raw ?? '').trim().toLowerCase()) {
+    case 'raybees':
+    case 'raybees-regular':
+      return 'raybees';
+    case 'poppins':
+    case 'poppins-bold':
+      return 'poppins';
+    case 'system':
+      return 'system';
+    case 'serif':
+      return 'serif';
+    case 'mono':
+    case 'monospace':
+      return 'mono';
+    default:
+      return 'poppins';
+  }
+}
 
 export function isEnglishLanguageCode(language?: string | null): boolean {
   const normalized = (language ?? '').trim().toLowerCase();
-  if (!normalized || normalized === 'und') return true;
+  if (!normalized || normalized === 'und' || normalized === 'unknown') return true;
   const base = normalized.split(/[-_]/)[0] ?? '';
-  return base === '' || base === 'und' || ENGLISH_LANG_CODES.has(base);
+  if (!base || base === 'und' || base === 'unknown' || base === 'en' || base === 'eng' || base === 'english') {
+    return true;
+  }
+  return !EXPLICIT_NON_ENGLISH_LATIN_LANGS.has(base);
 }
 
 /**
  * Determines whether a lyric line or word is English text suitable for
  * Latin-subset custom lyrics fonts (Poppins / Raybees).
  * Any non-Latin script (Tamil, Hindi, CJK, Arabic, Cyrillic, etc.),
- * explicit non-English language tag, or non-alphabetic glyph line (e.g. "♪")
- * cleanly falls back to system font rendering.
+ * explicit non-English Latin language (Spanish, French, etc.), or symbol-only line ("♪")
+ * cleanly falls back to system font rendering, while English lines inside mixed tracks remain styled.
  */
 export function isEnglishLyricsText(
   text?: string | null,
@@ -81,6 +125,7 @@ export function isEnglishLyricsText(
   if (!text) return false;
   if (!isEnglishLanguageCode(language)) return false;
   if (NON_LATIN_SCRIPT_REGEX.test(text)) return false;
+  if (NON_ENGLISH_LATIN_DIACRITIC_REGEX.test(text)) return false;
   return ASCII_LETTER_REGEX.test(text);
 }
 
@@ -99,7 +144,7 @@ export function resolveLyricsFontFamily(
   text?: string | null,
   language?: string | null,
 ): string | undefined {
-  const effective: LyricsFontFamily = selectedFont ?? 'poppins';
+  const effective = normalizeLyricsFontFamily(selectedFont);
 
   switch (effective) {
     case 'poppins':

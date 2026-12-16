@@ -6,6 +6,7 @@ import {useMusicStore} from '@/app/store/useMusicStore';
 import {useSettingsStore} from '@/app/store/useSettingsStore';
 import {useStandByStore} from '@/app/store/useStandByStore';
 import {useSystemStore} from '@/app/store/useSystemStore';
+import {useSafeInsets} from '@/core/hooks/useSafeInsets';
 import {useTheme} from '@/core/theme/ThemeContext';
 import {radii, spacing} from '@/core/theme/tokens';
 import {BatteryBadge} from '@/features/battery/components/BatteryBadge';
@@ -15,6 +16,7 @@ type Props = NativeStackScreenProps<RootStackParamList, 'HomeDashboard'>;
 
 export const HomeDashboardScreen: React.FC<Props> = ({navigation}) => {
   const theme = useTheme();
+  const insets = useSafeInsets();
   const session = useMusicStore(s => s.session);
   const profiles = useSettingsStore(s => s.profiles);
   const activeProfileId = useSettingsStore(s => s.activeProfileId);
@@ -65,7 +67,15 @@ export const HomeDashboardScreen: React.FC<Props> = ({navigation}) => {
   return (
     <ScrollView
       style={[styles.container, {backgroundColor: theme.background}]}
-      contentContainerStyle={styles.content}>
+      contentContainerStyle={[
+        styles.content,
+        {
+          paddingTop: Math.max(40, insets.top + 12),
+          paddingBottom: Math.max(spacing.lg, insets.bottom + 16),
+          paddingLeft: Math.max(spacing.lg, insets.left + spacing.md),
+          paddingRight: Math.max(spacing.lg, insets.right + spacing.md),
+        },
+      ]}>
       <View style={styles.header}>
         <View>
           <Text style={[styles.brand, {color: theme.textPrimary}]}>DashLock</Text>

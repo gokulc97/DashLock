@@ -7,6 +7,7 @@ import android.graphics.Typeface
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
+import android.util.Log
 import com.facebook.react.uimanager.PixelUtil
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.ceil
@@ -32,8 +33,17 @@ internal object KaraokeTextLayoutHelper {
         return try {
             val tf = Typeface.createFromAsset(assets, assetPath)
             customFontCache.putIfAbsent(assetPath, tf) ?: tf
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.w("DashLockFont", "Unable to load asset font: $assetPath", e)
             null
+        }
+    }
+
+    fun loadBundledTypeface(fontName: String?): Typeface? {
+        return when (fontName?.trim()?.lowercase()) {
+            "poppins", "poppins-bold" -> loadAssetTypeface("fonts/Poppins-Bold.otf")
+            "raybees", "raybees-regular" -> loadAssetTypeface("fonts/Raybees-Regular.otf")
+            else -> null
         }
     }
 
@@ -72,10 +82,10 @@ internal object KaraokeTextLayoutHelper {
     fun buildTypeface(fontFamily: String?): Typeface {
         return when (fontFamily?.trim()?.lowercase()) {
             "poppins", "poppins-bold" ->
-                loadAssetTypeface("fonts/Poppins-Bold.otf")
+                loadBundledTypeface("Poppins-Bold")
                     ?: Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             "raybees", "raybees-regular" ->
-                loadAssetTypeface("fonts/Raybees-Regular.otf")
+                loadBundledTypeface("Raybees-Regular")
                     ?: Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             "serif" -> Typeface.create(Typeface.SERIF, Typeface.BOLD)
             "mono", "monospace" -> Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)

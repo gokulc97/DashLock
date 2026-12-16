@@ -3,6 +3,7 @@ import {Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View} from 'r
 import {NativeStackScreenProps} from '@react-navigation/native-stack';
 import {RootStackParamList} from '@/app/navigation/types';
 import {useLyricsStore} from '@/app/store/useLyricsStore';
+import {useSafeInsets} from '@/core/hooks/useSafeInsets';
 import {useTheme} from '@/core/theme/ThemeContext';
 import {radii, spacing} from '@/core/theme/tokens';
 import {LocalLyricsIndexItem} from '../canonical/canonicalSchema';
@@ -23,6 +24,7 @@ type SortBy = 'date' | 'title' | 'artist';
 
 export const LyricsLibraryScreen: React.FC<Props> = ({navigation}) => {
   const theme = useTheme();
+  const insets = useSafeInsets();
   const setDocument = useLyricsStore(s => s.setDocument);
 
   const [items, setItems] = useState<LocalLyricsIndexItem[]>([]);
@@ -164,7 +166,15 @@ export const LyricsLibraryScreen: React.FC<Props> = ({navigation}) => {
   return (
     <ScrollView
       style={[styles.container, {backgroundColor: theme.background}]}
-      contentContainerStyle={styles.content}>
+      contentContainerStyle={[
+        styles.content,
+        {
+          paddingTop: Math.max(42, insets.top + 10),
+          paddingBottom: Math.max(40, insets.bottom + 16),
+          paddingLeft: Math.max(spacing.lg, insets.left + spacing.md),
+          paddingRight: Math.max(spacing.lg, insets.right + spacing.md),
+        },
+      ]}>
       <View style={styles.headerRow}>
         <Pressable onPress={() => navigation.goBack()}>
           <Text style={{color: theme.textSecondary, fontWeight: '700'}}>← Back</Text>

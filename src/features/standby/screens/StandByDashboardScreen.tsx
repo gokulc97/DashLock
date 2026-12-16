@@ -4,6 +4,7 @@ import {NativeStackScreenProps} from '@react-navigation/native-stack';
 import {RootStackParamList} from '@/app/navigation/types';
 import {useSettingsStore} from '@/app/store/useSettingsStore';
 import {useStandByStore} from '@/app/store/useStandByStore';
+import {useSafeInsets} from '@/core/hooks/useSafeInsets';
 import {useTheme} from '@/core/theme/ThemeContext';
 import {spacing} from '@/core/theme/tokens';
 import {BatteryBadge} from '@/features/battery/components/BatteryBadge';
@@ -17,6 +18,7 @@ type Props = NativeStackScreenProps<RootStackParamList, 'StandByDashboard'>;
 
 export const StandByDashboardScreen: React.FC<Props> = ({navigation}) => {
   const theme = useTheme();
+  const insets = useSafeInsets();
   const keepScreenAwake = useSettingsStore(s => s.keepScreenAwake);
   const burnInProtection = useSettingsStore(s => s.burnInProtection);
   const activationSource = useStandByStore(s => s.activationSource);
@@ -45,7 +47,17 @@ export const StandByDashboardScreen: React.FC<Props> = ({navigation}) => {
   return (
     <View style={[styles.container, {backgroundColor: theme.background}]}>
       <MusicVisualEffectsLayer variant="ambient" />
-      <BurnInShiftContainer enabled={burnInProtection} style={styles.inner}>
+      <BurnInShiftContainer
+        enabled={burnInProtection}
+        style={[
+          styles.inner,
+          {
+            paddingTop: Math.max(spacing.md, insets.top + 4),
+            paddingBottom: Math.max(spacing.md, insets.bottom + 4),
+            paddingLeft: Math.max(spacing.md, insets.left + 6),
+            paddingRight: Math.max(spacing.md, insets.right + 6),
+          },
+        ]}>
         <View style={styles.topBar}>
           <View style={styles.topLeft}>
             {activationSource === 'Manual' && (
@@ -76,7 +88,7 @@ export const StandByDashboardScreen: React.FC<Props> = ({navigation}) => {
 };
 
 const styles = StyleSheet.create({
-  container: {flex: 1, padding: spacing.md, overflow: 'hidden'},
+  container: {flex: 1, overflow: 'hidden'},
   inner: {flex: 1, gap: 12},
   topBar: {
     flexDirection: 'row',

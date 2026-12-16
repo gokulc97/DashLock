@@ -1,11 +1,13 @@
 import React from 'react';
 import {Pressable, ScrollView, StyleSheet, Switch, Text, View} from 'react-native';
 import {useSettingsStore} from '@/app/store/useSettingsStore';
+import {useSafeInsets} from '@/core/hooks/useSafeInsets';
 import {useTheme} from '@/core/theme/ThemeContext';
 import {radii, spacing} from '@/core/theme/tokens';
 import {ThemeMode} from '@/core/types';
 import {
   LYRICS_FONT_OPTIONS,
+  normalizeLyricsFontFamily,
   resolveLyricsFontFamily,
 } from '@/features/lyrics/synchronization/lyricsFontResolver';
 import {MusicVisualEffectsLayer} from '@/features/standby/components/MusicVisualEffectsLayer';
@@ -23,6 +25,7 @@ const THEMES: Array<{id: ThemeMode; label: string}> = [
 
 export const ThemeStudioScreen: React.FC = () => {
   const theme = useTheme();
+  const insets = useSafeInsets();
   const themeMode = useSettingsStore(s => s.themeMode);
   const accentColor = useSettingsStore(s => s.accentColor);
   const lyricsStyle = useSettingsStore(s => s.lyricsStyle);
@@ -34,8 +37,11 @@ export const ThemeStudioScreen: React.FC = () => {
   const activeEffectType = normalizeVisualEffectType(visualEffects.effectType);
   const activeOption =
     VISUAL_EFFECT_OPTIONS.find(o => o.id === activeEffectType) ?? VISUAL_EFFECT_OPTIONS[0]!;
+  const activeFontId = normalizeLyricsFontFamily(lyricsStyle.fontFamily);
+  const activeFontOption =
+    LYRICS_FONT_OPTIONS.find(o => o.id === activeFontId) ?? LYRICS_FONT_OPTIONS[0]!;
   const previewFont = resolveLyricsFontFamily(
-    lyricsStyle.fontFamily,
+    activeFontId,
     'Under the moonlight',
     'en',
   );
@@ -43,7 +49,15 @@ export const ThemeStudioScreen: React.FC = () => {
   return (
     <ScrollView
       style={[styles.container, {backgroundColor: theme.background}]}
-      contentContainerStyle={styles.content}>
+      contentContainerStyle={[
+        styles.content,
+        {
+          paddingTop: Math.max(42, insets.top + 12),
+          paddingBottom: Math.max(spacing.lg, insets.bottom + 20),
+          paddingLeft: Math.max(spacing.lg, insets.left + spacing.md),
+          paddingRight: Math.max(spacing.lg, insets.right + spacing.md),
+        },
+      ]}>
       <Text style={[styles.heading, {color: theme.textPrimary}]}>Appearance & Visual Effects</Text>
 
       <Text style={[styles.section, {color: theme.textMuted}]}>APPEARANCE MODE</Text>
@@ -207,16 +221,21 @@ export const ThemeStudioScreen: React.FC = () => {
 
       <Text style={[styles.section, {color: theme.textMuted}]}>LYRICS TYPOGRAPHY</Text>
       <View style={[styles.card, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
-        <View style={{gap: 6}}>
-          <Text style={{color: theme.textPrimary, fontWeight: '800', fontSize: 12}}>
-            Lyrics Font
-          </Text>
+        <View style={{gap: 8}}>
+          <View style={styles.fontHeaderRow}>
+            <Text style={{color: theme.textPrimary, fontWeight: '800', fontSize: 12}}>
+              Lyrics Font
+            </Text>
+            <Text style={{color: theme.accent, fontWeight: '800', fontSize: 11}}>
+              Active: {activeFontOption.shortLabel}
+            </Text>
+          </View>
           <Text style={{color: theme.textSecondary, fontSize: 11}}>
             Poppins is default; Raybees & Poppins apply globally to English lyrics only.
           </Text>
           <View style={styles.row}>
             {LYRICS_FONT_OPTIONS.map(opt => {
-              const selected = (lyricsStyle.fontFamily ?? 'poppins') === opt.id;
+              const selected = activeFontId === opt.id;
               return (
                 <Pressable
                   key={opt.id}
@@ -243,6 +262,22 @@ export const ThemeStudioScreen: React.FC = () => {
                 </Pressable>
               );
             })}
+          </View>
+          <View style={[styles.fontSampleBox, {backgroundColor: '#000000', borderColor: theme.cardBorder}]}>
+            <Text
+              testID="theme-font-sample-text"
+              style={{
+                color: '#FFFFFF',
+                fontSize: 17,
+                fontFamily: previewFont,
+                fontWeight: previewFont === 'Poppins-Bold' || previewFont === 'Raybees-Regular' ? 'normal' : '800',
+                textAlign: 'center',
+              }}>
+              Under the moonlight
+            </Text>
+            <Text style={{color: 'rgba(255,255,255,0.55)', fontSize: 11, textAlign: 'center'}}>
+              Non-English: தமிழ் காதல் (System font)
+            </Text>
           </View>
         </View>
 
@@ -292,6 +327,14 @@ const styles = StyleSheet.create({
   row: {flexDirection: 'row', gap: 10, flexWrap: 'wrap'},
   chip: {borderWidth: 1, borderRadius: radii.pill, paddingHorizontal: 14, paddingVertical: 10},
   fontChip: {borderWidth: 1, borderRadius: radii.pill, paddingHorizontal: 12, paddingVertical: 8},
+  fontHeaderRow: {flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center'},
+  fontSampleBox: {
+    borderWidth: 1,
+    borderRadius: radii.sm,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    gap: 2,
+  },
   effectPreviewCard: {
     height: 116,
     borderWidth: 1,

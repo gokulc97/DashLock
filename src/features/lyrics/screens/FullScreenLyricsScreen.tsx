@@ -6,6 +6,7 @@ import {RootStackParamList} from '@/app/navigation/types';
 import {useLyricsStore} from '@/app/store/useLyricsStore';
 import {useMusicStore} from '@/app/store/useMusicStore';
 import {useSettingsStore} from '@/app/store/useSettingsStore';
+import {useSafeInsets} from '@/core/hooks/useSafeInsets';
 import {useTheme} from '@/core/theme/ThemeContext';
 import {EyeIcon} from '@/core/components/LyricsIcons';
 import {spacing} from '@/core/theme/tokens';
@@ -25,6 +26,7 @@ const CONTROLS_HIDE_DELAY_MS = 3000;
 
 export const FullScreenLyricsScreen: React.FC<Props> = ({navigation}) => {
   const theme = useTheme();
+  const insets = useSafeInsets();
   const session = useMusicStore(s => s.session);
   const document = useLyricsStore(s => s.document);
   const syncState = useLyricsStore(s => s.syncState);
@@ -117,7 +119,12 @@ export const FullScreenLyricsScreen: React.FC<Props> = ({navigation}) => {
         pointerEvents={controlsVisible ? 'auto' : 'none'}
         style={[
           styles.controlsOverlay,
-          {backgroundColor: chromeBackdropColor},
+          {
+            backgroundColor: chromeBackdropColor,
+            paddingTop: Math.max(spacing.lg, insets.top + 8),
+            paddingLeft: insets.left,
+            paddingRight: insets.right,
+          },
           controlsAnimatedStyle,
         ]}>
         <View style={styles.header}>

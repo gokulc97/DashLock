@@ -4,6 +4,7 @@ import {NativeStackScreenProps} from '@react-navigation/native-stack';
 import {RootStackParamList} from '@/app/navigation/types';
 import {useLyricsStore} from '@/app/store/useLyricsStore';
 import {useMusicStore} from '@/app/store/useMusicStore';
+import {useSafeInsets} from '@/core/hooks/useSafeInsets';
 import {useTheme} from '@/core/theme/ThemeContext';
 import {radii, spacing} from '@/core/theme/tokens';
 import {SourceCodePreviewModal} from '../components/SourceCodePreviewModal';
@@ -20,6 +21,7 @@ type Props = NativeStackScreenProps<RootStackParamList, 'LyricsSearch'>;
 
 export const LyricsSearchScreen: React.FC<Props> = ({navigation}) => {
   const theme = useTheme();
+  const insets = useSafeInsets();
   const session = useMusicStore(s => s.session);
   const setDocument = useLyricsStore(s => s.setDocument);
 
@@ -135,7 +137,15 @@ export const LyricsSearchScreen: React.FC<Props> = ({navigation}) => {
   return (
     <ScrollView
       style={[styles.container, {backgroundColor: theme.background}]}
-      contentContainerStyle={styles.content}>
+      contentContainerStyle={[
+        styles.content,
+        {
+          paddingTop: Math.max(42, insets.top + 10),
+          paddingBottom: Math.max(40, insets.bottom + 16),
+          paddingLeft: Math.max(spacing.lg, insets.left + spacing.md),
+          paddingRight: Math.max(spacing.lg, insets.right + spacing.md),
+        },
+      ]}>
       <View style={styles.headerRow}>
         <Pressable onPress={() => navigation.goBack()}>
           <Text style={{color: theme.textSecondary, fontWeight: '700'}}>← Back</Text>

@@ -13,10 +13,7 @@ import {useTheme} from '@/core/theme/ThemeContext';
 import {LyricsStyleSettings} from '@/core/types';
 import {ActiveSyncState, LyricLine, LyricsDocument, LyricWord} from '../models/lyrics';
 import {resolveLyricsColorsForMode} from '../synchronization/lyricsColorResolver';
-import {
-  isEnglishLyricsText,
-  resolveLyricsFontFamily,
-} from '../synchronization/lyricsFontResolver';
+import {resolveLyricsFontFamily} from '../synchronization/lyricsFontResolver';
 import {resolveLyricsHierarchyForDisplay} from '../synchronization/lyricsHierarchyResolver';
 import {lyricsPlaybackSynchronizer} from '../synchronization/lyricsPlaybackSynchronizer';
 import {computeSyncState} from '../synchronization/syncEngine';
@@ -379,18 +376,11 @@ export const ActiveWordSpotlightView: React.FC<ActiveWordSpotlightViewProps> = (
         <Text style={[styles.instrumentalGlyph, {color: theme.textMuted}]}>♪</Text>
       ) : (
         slots.map(entry => {
-          const allowWordFont =
-            styleSettings.fontFamily === 'serif' ||
-            styleSettings.fontFamily === 'mono' ||
-            styleSettings.fontFamily === 'system' ||
-            isEnglishLyricsText(entry.line.text, syllableDoc.language);
-          const slotFontFamily = allowWordFont
-            ? resolveLyricsFontFamily(
-                styleSettings.fontFamily,
-                entry.word.text,
-                syllableDoc.language,
-              )
-            : undefined;
+          const slotFontFamily = resolveLyricsFontFamily(
+            styleSettings.fontFamily,
+            entry.word.text,
+            syllableDoc.language,
+          );
           return (
             <FocusWordSlot
               key={entry.key}

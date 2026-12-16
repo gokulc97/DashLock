@@ -1,16 +1,21 @@
 import React from 'react';
 import {Pressable, ScrollView, StyleSheet, Switch, Text, View} from 'react-native';
 import {useSettingsStore} from '@/app/store/useSettingsStore';
+import {useSafeInsets} from '@/core/hooks/useSafeInsets';
 import {useTheme} from '@/core/theme/ThemeContext';
 import {radii, spacing} from '@/core/theme/tokens';
-import {LyricsDisplayMode, LyricsPresentationStyle} from '@/core/types';
+import {LyricsDisplayMode} from '@/core/types';
 import {SyncLevelSelector} from '../components/SyncLevelSelector';
 import {
   DEFAULT_COMPLETED_COLOR_TOKEN,
   MODE_COLOR_LABELS,
   resolveLyricsColorsForMode,
 } from '../synchronization/lyricsColorResolver';
-import {LYRICS_FONT_OPTIONS} from '../synchronization/lyricsFontResolver';
+import {
+  LYRICS_FONT_OPTIONS,
+  normalizeLyricsFontFamily,
+  resolveLyricsFontFamily,
+} from '../synchronization/lyricsFontResolver';
 import {
   normalizeVisualEffectType,
   VISUAL_EFFECT_OPTIONS,
@@ -59,6 +64,7 @@ const COMPLETED_COLOR_SWATCHES: Array<{id: string; label: string; previewColor: 
 
 export const LyricsAnimationStudioScreen: React.FC = () => {
   const theme = useTheme();
+  const insets = useSafeInsets();
   const presentation = useSettingsStore(s => s.lyricsPresentation);
   const displayMode = useSettingsStore(s => s.lyricsDisplayMode);
   const lyricsStyle = useSettingsStore(s => s.lyricsStyle);
@@ -70,6 +76,14 @@ export const LyricsAnimationStudioScreen: React.FC = () => {
 
   const effectivePresentation = normalizeFullScreenStyle(presentation);
   const activeEffectType = normalizeVisualEffectType(visualEffects.effectType);
+  const activeFontId = normalizeLyricsFontFamily(lyricsStyle.fontFamily);
+  const activeFontOption =
+    LYRICS_FONT_OPTIONS.find(o => o.id === activeFontId) ?? LYRICS_FONT_OPTIONS[0]!;
+  const previewFont = resolveLyricsFontFamily(
+    activeFontId,
+    'Under the moonlight',
+    'en',
+  );
   const labels = MODE_COLOR_LABELS[displayMode];
   const resolvedColors = resolveLyricsColorsForMode(
     lyricsStyle,
@@ -101,12 +115,20 @@ export const LyricsAnimationStudioScreen: React.FC = () => {
   return (
     <ScrollView
       style={[styles.container, {backgroundColor: theme.background}]}
-      contentContainerStyle={styles.content}>
+      contentContainerStyle={[
+        styles.content,
+        {
+          paddingTop: Math.max(42, insets.top + 12),
+          paddingBottom: Math.max(spacing.lg, insets.bottom + 20),
+          paddingLeft: Math.max(spacing.lg, insets.left + spacing.md),
+          paddingRight: Math.max(spacing.lg, insets.right + spacing.md),
+        },
+      ]}>
       <Text style={[styles.heading, {color: theme.textPrimary}]}>Lyrics Animation Studio</Text>
 
       <Text style={[styles.section, {color: theme.textMuted}]}>PRESENTATION MODE</Text>
       <View style={styles.list}>
-        {PRESENTATION_MODES.map((m: {id: LyricsPresentationStyle; label: string; desc: string}) => {
+        {PRESENTATION_MODES.map((m: {id: FullScreenPresentationStyle; label: string; desc: string}) => {
           const active = effectivePresentation === m.id;
           return (
             <Pressable
@@ -203,13 +225,18 @@ export const LyricsAnimationStudioScreen: React.FC = () => {
       <Text style={[styles.section, {color: theme.textMuted}]}>TIMING & TYPOGRAPHY</Text>
       <View style={[styles.card, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
         <View style={styles.swatchSection}>
-          <Text style={[styles.swatchLabel, {color: theme.textPrimary}]}>LYRICS FONT</Text>
+          <View style={styles.modeColorHeader}>
+            <Text style={[styles.swatchLabel, {color: theme.textPrimary}]}>LYRICS FONT</Text>
+            <Text style={{color: theme.accent, fontSize: 11, fontWeight: '800'}}>
+              Active: {activeFontOption.shortLabel}
+            </Text>
+          </View>
           <Text style={{color: theme.textSecondary, fontSize: 11}}>
             Poppins is default; Poppins and Raybees apply globally to English lyrics only.
           </Text>
           <View style={styles.row}>
             {LYRICS_FONT_OPTIONS.map(opt => {
-              const selected = (lyricsStyle.fontFamily ?? 'poppins') === opt.id;
+              const selected = activeFontId === opt.id;
               return (
                 <Pressable
                   key={opt.id}
@@ -236,6 +263,19 @@ export const LyricsAnimationStudioScreen: React.FC = () => {
                 </Pressable>
               );
             })}
+          </View>
+          <View style={[styles.fontSampleBox, {backgroundColor: '#000000', borderColor: theme.cardBorder}]}>
+            <Text
+              testID="studio-font-sample-text"
+              style={{
+                color: '#FFFFFF',
+                fontSize: 17,
+                fontFamily: previewFont,
+                fontWeight: previewFont === 'Poppins-Bold' || previewFont === 'Raybees-Regular' ? 'normal' : '800',
+                textAlign: 'center',
+              }}>
+              Under the moonlight
+            </Text>
           </View>
         </View>
 
@@ -295,44 +335,6 @@ export const LyricsAnimationStudioScreen: React.FC = () => {
           </View>
         </View>
 
-        <View style={styles.swatchSection}>
-          <Text style={[styles.swatchLabel, {color: theme.textPrimary}]}>
-            BACKGROUND EFFECT (70% BLACK · 30% COLOR)
-          </Text>
-          <Text style={{color: theme.textSecondary, fontSize: 11}}>
-            Applies to Full Lyrics & Dashboard Lyrics Card background, reacting to fast words.
-          </Text>
-          <View style={styles.row}>
-            {VISUAL_EFFECT_OPTIONS.map(ef => {
-              const selected = activeEffectType === ef.id;
-              return (
-                <Pressable
-                  key={ef.id}
-                  testID={`studio-effect-${ef.id}`}
-                  onPress={() =>
-                    updateVisualEffects({effectType: ef.id, enabled: ef.id !== 'none'})
-                  }
-                  style={[
-                    styles.fontChip,
-                    {
-                      backgroundColor: selected ? theme.accent : theme.surfaceElevated,
-                      borderColor: selected ? theme.accent : theme.cardBorder,
-                    },
-                  ]}>
-                  <Text
-                    style={{
-                      color: selected ? '#FFFFFF' : theme.textPrimary,
-                      fontSize: 11,
-                      fontWeight: '800',
-                    }}>
-                    {ef.label}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-        </View>
-
         <View style={styles.switchRow}>
           <Text style={{color: theme.textPrimary, fontWeight: '700'}}>
             Sync Offset: {syncOffsetMs >= 0 ? `+${syncOffsetMs}` : syncOffsetMs}ms
@@ -348,44 +350,6 @@ export const LyricsAnimationStudioScreen: React.FC = () => {
               style={[styles.stepBtn, {backgroundColor: theme.surfaceElevated}]}>
               <Text style={{color: theme.textPrimary, fontWeight: '800'}}>+150</Text>
             </Pressable>
-          </View>
-        </View>
-
-        <View style={styles.swatchSection}>
-          <Text style={[styles.swatchLabel, {color: theme.textPrimary}]}>
-            BACKGROUND EFFECT (70% BLACK · 30% COLOR)
-          </Text>
-          <Text style={{color: theme.textSecondary, fontSize: 11}}>
-            Applies to Full Lyrics & Dashboard Lyrics Card background, reacting to fast words.
-          </Text>
-          <View style={styles.row}>
-            {VISUAL_EFFECT_OPTIONS.map(ef => {
-              const selected = activeEffectType === ef.id;
-              return (
-                <Pressable
-                  key={ef.id}
-                  testID={`studio-effect-${ef.id}`}
-                  onPress={() =>
-                    updateVisualEffects({effectType: ef.id, enabled: ef.id !== 'none'})
-                  }
-                  style={[
-                    styles.fontChip,
-                    {
-                      backgroundColor: selected ? theme.accent : theme.surfaceElevated,
-                      borderColor: selected ? theme.accent : theme.cardBorder,
-                    },
-                  ]}>
-                  <Text
-                    style={{
-                      color: selected ? '#FFFFFF' : theme.textPrimary,
-                      fontSize: 11,
-                      fontWeight: '800',
-                    }}>
-                    {ef.label}
-                  </Text>
-                </Pressable>
-              );
-            })}
           </View>
         </View>
 
@@ -433,6 +397,12 @@ const styles = StyleSheet.create({
     borderRadius: radii.pill,
     paddingHorizontal: 12,
     paddingVertical: 7,
+  },
+  fontSampleBox: {
+    borderWidth: 1,
+    borderRadius: radii.sm,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
   },
   card: {borderWidth: 1, borderRadius: radii.md, padding: spacing.md, gap: 14},
   switchRow: {flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center'},

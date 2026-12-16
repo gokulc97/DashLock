@@ -19,7 +19,7 @@ jest.mock('react-native-reanimated', () => {
 });
 
 import React from 'react';
-import {Pressable} from 'react-native';
+import {Pressable, StyleSheet} from 'react-native';
 import renderer, {act} from 'react-test-renderer';
 import {useLyricsStore} from '@/app/store/useLyricsStore';
 import {useMusicStore} from '@/app/store/useMusicStore';
@@ -52,6 +52,7 @@ import {
 } from '@/features/lyrics/services/lyricsProvenanceService';
 import {
   isEnglishLyricsText,
+  normalizeLyricsFontFamily,
   resolveLyricsFontFamily,
 } from '@/features/lyrics/synchronization/lyricsFontResolver';
 import {DEFAULT_LYRICS_STYLE} from '@/core/constants/defaults';
@@ -682,8 +683,18 @@ describe('Lyrics Provenance, Info Page, Read-Only Preview & 4-Level Hierarchical
     expect(DEFAULT_LYRICS_STYLE.fontFamily).toBe('poppins');
     expect(useSettingsStore.getState().lyricsStyle.fontFamily).toBe('poppins');
 
-    // Resolver enforces English-only gating for Poppins and Raybees
+    expect(normalizeLyricsFontFamily('Raybees-Regular')).toBe('raybees');
+    expect(normalizeLyricsFontFamily('Poppins-Bold')).toBe('poppins');
+    expect(normalizeLyricsFontFamily('SERIF')).toBe('serif');
+    expect(normalizeLyricsFontFamily('monospace')).toBe('mono');
+    expect(normalizeLyricsFontFamily(undefined)).toBe('poppins');
+
+    // Resolver enforces English-only gating for Poppins and Raybees while handling metadata aliases
     expect(isEnglishLyricsText('Under the moonlight', 'en')).toBe(true);
+    expect(isEnglishLyricsText('Under the moonlight', 'unknown')).toBe(true);
+    expect(isEnglishLyricsText('Under the moonlight', 'English')).toBe(true);
+    expect(isEnglishLyricsText('Under the moonlight', 'und')).toBe(true);
+    expect(isEnglishLyricsText('Under the moonlight', 'ta')).toBe(true);
     expect(isEnglishLyricsText('Don’t stop ♪', 'en-US')).toBe(true);
     expect(isEnglishLyricsText('♪', 'en')).toBe(false);
     expect(isEnglishLyricsText('தமிழ் காதல்', 'en')).toBe(false);
@@ -694,25 +705,88 @@ describe('Lyrics Provenance, Info Page, Read-Only Preview & 4-Level Hierarchical
 
     expect(resolveLyricsFontFamily('poppins', 'Under the moonlight', 'en')).toBe('Poppins-Bold');
     expect(resolveLyricsFontFamily('raybees', 'Under the moonlight', 'en')).toBe('Raybees-Regular');
+    expect(resolveLyricsFontFamily('raybees', 'Under the moonlight', 'unknown')).toBe('Raybees-Regular');
+    expect(resolveLyricsFontFamily('raybees', 'Under the moonlight', 'ta')).toBe('Raybees-Regular');
     expect(resolveLyricsFontFamily('raybees', 'தமிழ் காதல்', 'ta')).toBeUndefined();
     expect(resolveLyricsFontFamily('raybees', 'तुम ही हो', 'hi')).toBeUndefined();
     expect(resolveLyricsFontFamily('raybees', '君の名は', 'ja')).toBeUndefined();
     expect(resolveLyricsFontFamily('serif', 'தமிழ் காதல்', 'ta')).toBe('serif');
 
-    // Selecting Raybees in LyricsAnimationStudio updates global lyricsStyle
+    // Selecting fonts in LyricsAnimationStudio updates global lyricsStyle and renders sample without duplicate effects
     let studioTree: renderer.ReactTestRenderer | null = null;
     try {
       act(() => {
         studioTree = renderer.create(React.createElement(LyricsAnimationStudioScreen));
       });
+      const gridEffectButtons = studioTree!.root
+        .findAllByType(Pressable)
+        .filter(n => n.props.testID === 'studio-effect-moving_grid');
+      expect(gridEffectButtons).toHaveLength(1);
+
+      const getStudioSampleFont = () => {
+        const sampleNode = studioTree!.root.findAll(
+          n => n.props.testID === 'studio-font-sample-text',
+        )[0];
+        return StyleSheet.flatten(sampleNode?.props.style)?.fontFamily;
+      };
+
+      const serifBtn = studioTree!.root
+        .findAllByType(Pressable)
+        .find(n => n.props.testID === 'studio-font-serif');
+      expect(serifBtn).toBeTruthy();
+      act(() => serifBtn!.props.onPress());
+      expect(useSettingsStore.getState().lyricsStyle.fontFamily).toBe('serif');
+      expect(getStudioSampleFont()).toBe('serif');
+
+      const monoBtn = studioTree!.root
+        .findAllByType(Pressable)
+        .find(n => n.props.testID === 'studio-font-mono');
+      expect(monoBtn).toBeTruthy();
+      act(() => monoBtn!.props.onPress());
+      expect(useSettingsStore.getState().lyricsStyle.fontFamily).toBe('mono');
+      expect(getStudioSampleFont()).toBe('monospace');
+
       const raybeesBtn = studioTree!.root
         .findAllByType(Pressable)
         .find(n => n.props.testID === 'studio-font-raybees');
       expect(raybeesBtn).toBeTruthy();
       act(() => raybeesBtn!.props.onPress());
       expect(useSettingsStore.getState().lyricsStyle.fontFamily).toBe('raybees');
+      expect(getStudioSampleFont()).toBe('Raybees-Regular');
     } finally {
       if (studioTree) act(() => studioTree!.unmount());
+    }
+
+    // Selecting fonts in ThemeStudioScreen updates global lyricsStyle and renders live font sample
+    let themeTree: renderer.ReactTestRenderer | null = null;
+    try {
+      act(() => {
+        themeTree = renderer.create(React.createElement(ThemeStudioScreen));
+      });
+      const getThemeSampleFont = () => {
+        const sampleNode = themeTree!.root.findAll(
+          n => n.props.testID === 'theme-font-sample-text',
+        )[0];
+        return StyleSheet.flatten(sampleNode?.props.style)?.fontFamily;
+      };
+
+      const themePoppinsBtn = themeTree!.root
+        .findAllByType(Pressable)
+        .find(n => n.props.testID === 'theme-font-poppins');
+      expect(themePoppinsBtn).toBeTruthy();
+      act(() => themePoppinsBtn!.props.onPress());
+      expect(useSettingsStore.getState().lyricsStyle.fontFamily).toBe('poppins');
+      expect(getThemeSampleFont()).toBe('Poppins-Bold');
+
+      const themeRaybeesBtn = themeTree!.root
+        .findAllByType(Pressable)
+        .find(n => n.props.testID === 'theme-font-raybees');
+      expect(themeRaybeesBtn).toBeTruthy();
+      act(() => themeRaybeesBtn!.props.onPress());
+      expect(useSettingsStore.getState().lyricsStyle.fontFamily).toBe('raybees');
+      expect(getThemeSampleFont()).toBe('Raybees-Regular');
+    } finally {
+      if (themeTree) act(() => themeTree!.unmount());
     }
 
     // English song renders with Raybees-Regular in both SynchronizedLyricsView and FOCUS spotlight

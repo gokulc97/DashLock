@@ -122,8 +122,10 @@ class KaraokeLineView(context: Context) : View(context) {
     }
 
     fun setFontFamilyName(family: String?) {
-        if (family != fontFamilyName) {
-            fontFamilyName = family
+        val normalized = family?.trim()?.ifBlank { null }
+        if (normalized != fontFamilyName) {
+            fontFamilyName = normalized
+            cachedLayout = null
             layoutDirty = true
             invalidate()
         }

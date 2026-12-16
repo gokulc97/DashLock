@@ -1,12 +1,15 @@
 package com.dashlock
 
 import android.app.Application
+import android.graphics.Typeface
 import com.dashlock.native.DashLockPackage
+import com.dashlock.native.KaraokeTextLayoutHelper
 import com.facebook.react.PackageList
 import com.facebook.react.ReactApplication
 import com.facebook.react.ReactHost
 import com.facebook.react.ReactNativeHost
 import com.facebook.react.ReactPackage
+import com.facebook.react.common.assets.ReactFontManager
 import com.facebook.react.defaults.DefaultNewArchitectureEntryPoint.load
 import com.facebook.react.defaults.DefaultReactHost.getDefaultReactHost
 import com.facebook.react.defaults.DefaultReactNativeHost
@@ -33,6 +36,24 @@ class MainApplication : Application(), ReactApplication {
     override fun onCreate() {
         super.onCreate()
         SoLoader.init(this, false)
+        KaraokeTextLayoutHelper.init(this)
+        val fontManager = ReactFontManager.getInstance()
+        KaraokeTextLayoutHelper.loadBundledTypeface("Poppins-Bold")?.let { tf ->
+            fontManager.setTypeface("Poppins-Bold", Typeface.NORMAL, tf)
+            fontManager.setTypeface("Poppins-Bold", Typeface.BOLD, tf)
+            fontManager.setTypeface("Poppins-Bold", Typeface.ITALIC, tf)
+            fontManager.setTypeface("Poppins-Bold", Typeface.BOLD_ITALIC, tf)
+            fontManager.setTypeface("poppins", Typeface.NORMAL, tf)
+            fontManager.setTypeface("poppins", Typeface.BOLD, tf)
+        }
+        KaraokeTextLayoutHelper.loadBundledTypeface("Raybees-Regular")?.let { tf ->
+            fontManager.setTypeface("Raybees-Regular", Typeface.NORMAL, tf)
+            fontManager.setTypeface("Raybees-Regular", Typeface.BOLD, tf)
+            fontManager.setTypeface("Raybees-Regular", Typeface.ITALIC, tf)
+            fontManager.setTypeface("Raybees-Regular", Typeface.BOLD_ITALIC, tf)
+            fontManager.setTypeface("raybees", Typeface.NORMAL, tf)
+            fontManager.setTypeface("raybees", Typeface.BOLD, tf)
+        }
         if (BuildConfig.IS_NEW_ARCHITECTURE_ENABLED) {
             load()
         }
