@@ -32,11 +32,14 @@ export class LyricsOvhProvider implements ILyricsProvider {
       return [
         {
           id: `lyricsovh:${artist}:${title}`,
+          sourceUrl: url,
+          originalFormat: 'Plain Text',
           title,
           artist,
           durationMs: query.durationMs ?? 0,
           provider: this.id,
           syncLevel: 'plain',
+          timingSource: 'none',
           plainLyrics: text,
         },
       ];

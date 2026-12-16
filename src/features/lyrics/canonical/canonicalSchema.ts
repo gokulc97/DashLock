@@ -93,6 +93,10 @@ export interface CanonicalLyricsMetadata {
   isrc?: string;
   provider: string;
   sourceType: 'downloaded' | 'created' | 'imported';
+  sourceTrackId?: string;
+  sourceUrl?: string;
+  originalFormat?: string;
+  documentVersion?: number;
   audioReference?: string;
   pronunciationSystem?: string;
   createdAt: string;
@@ -110,11 +114,18 @@ export interface CanonicalSyncSummary {
 
 export interface CanonicalProcessingInfo {
   manualCorrectionsCount: number;
+  documentVersion?: number;
   lastEditedAt?: string;
   validationWarnings: string[];
   originalImportedSnapshot?: {
     provider: string;
     capturedAt: string;
+    syncLevel?: 'syllable' | 'character' | 'word' | 'line' | 'plain';
+    timingSource?: TimingOrigin;
+    sourceTrackId?: string;
+    sourceUrl?: string;
+    originalFormat?: string;
+    language?: string;
     tracks: CanonicalTrack[];
   };
 }

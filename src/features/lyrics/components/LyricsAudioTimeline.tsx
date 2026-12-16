@@ -1,5 +1,5 @@
-import React from 'react';
-import {Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
+import React, {useMemo, useRef} from 'react';
+import {PanResponder, Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
 import {useTheme} from '@/core/theme/ThemeContext';
 import {radii, spacing} from '@/core/theme/tokens';
 import {formatDurationMs} from '@/core/utils/formatTime';
@@ -22,6 +22,7 @@ interface LyricsAudioTimelineProps {
   hasLocalAudio: boolean;
   waveformPeaks: number[];
   mode: EditorMode;
+  parentSegment?: TimelineSegment | null;
   segments: TimelineSegment[];
   zoomPxPerSec: number;
   onZoomChange: (next: number) => void;
@@ -30,6 +31,7 @@ interface LyricsAudioTimelineProps {
   onSpeedCycle: () => void;
   onPickLocalAudio: () => void;
   onSelectSegment: (id: string) => void;
+  onAdjustSelectedBoundary?: (id: string, newStartMs: number, newEndMs: number) => void;
 }
 
 export const LyricsAudioTimeline: React.FC<LyricsAudioTimelineProps> = ({
@@ -40,6 +42,7 @@ export const LyricsAudioTimeline: React.FC<LyricsAudioTimelineProps> = ({
   hasLocalAudio,
   waveformPeaks,
   mode,
+  parentSegment,
   segments,
   zoomPxPerSec,
   onZoomChange,
@@ -48,6 +51,7 @@ export const LyricsAudioTimeline: React.FC<LyricsAudioTimelineProps> = ({
   onSpeedCycle,
   onPickLocalAudio,
   onSelectSegment,
+  onAdjustSelectedBoundary,
 }) => {
   const theme = useTheme();
   const safeDuration = Math.max(durationMs, 30_000);
@@ -56,6 +60,58 @@ export const LyricsAudioTimeline: React.FC<LyricsAudioTimelineProps> = ({
 
   const rulerStepSec = zoomPxPerSec >= 100 ? 2 : 5;
   const tickCount = Math.floor(safeDuration / 1000 / rulerStepSec) + 1;
+
+  const selectedSeg = segments.find(s => s.isSelected);
+  const dragCtxRef = useRef<{
+    segId: string;
+    origStartMs: number;
+    origEndMs: number;
+    zoom: number;
+    cb?: (id: string, newStartMs: number, newEndMs: number) => void;
+  }>({
+    segId: '',
+    origStartMs: 0,
+    origEndMs: 0,
+    zoom: zoomPxPerSec,
+    cb: onAdjustSelectedBoundary,
+  });
+  dragCtxRef.current = {
+    segId: selectedSeg?.id ?? '',
+    origStartMs: selectedSeg?.startMs ?? 0,
+    origEndMs: selectedSeg?.endMs ?? 0,
+    zoom: zoomPxPerSec,
+    cb: onAdjustSelectedBoundary,
+  };
+
+  const startHandleResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onStartShouldSetPanResponder: () => Boolean(dragCtxRef.current.cb && dragCtxRef.current.segId),
+        onMoveShouldSetPanResponder: () => Boolean(dragCtxRef.current.cb && dragCtxRef.current.segId),
+        onPanResponderRelease: (_, gs) => {
+          const {segId, origStartMs, origEndMs, zoom, cb} = dragCtxRef.current;
+          if (!cb || !segId) return;
+          const deltaMs = Math.round((gs.dx / Math.max(1, zoom)) * 1000);
+          cb(segId, Math.max(0, origStartMs + deltaMs), origEndMs);
+        },
+      }),
+    [],
+  );
+
+  const endHandleResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onStartShouldSetPanResponder: () => Boolean(dragCtxRef.current.cb && dragCtxRef.current.segId),
+        onMoveShouldSetPanResponder: () => Boolean(dragCtxRef.current.cb && dragCtxRef.current.segId),
+        onPanResponderRelease: (_, gs) => {
+          const {segId, origStartMs, origEndMs, zoom, cb} = dragCtxRef.current;
+          if (!cb || !segId) return;
+          const deltaMs = Math.round((gs.dx / Math.max(1, zoom)) * 1000);
+          cb(segId, origStartMs, Math.max(origStartMs + 10, origEndMs + deltaMs));
+        },
+      }),
+    [],
+  );
 
   return (
     <View style={[styles.container, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
@@ -154,7 +210,30 @@ export const LyricsAudioTimeline: React.FC<LyricsAudioTimelineProps> = ({
             )}
           </View>
 
-          {/* Active Mode Segment Blocks */}
+          {/* Optional Parent Context Boundary (shows parent duration ONLY when editing child level) */}
+          {parentSegment && parentSegment.endMs > parentSegment.startMs && (
+            <View style={styles.parentLane}>
+              <View
+                style={[
+                  styles.parentSpanBar,
+                  {
+                    left: (parentSegment.startMs / 1000) * zoomPxPerSec,
+                    width: Math.max(
+                      24,
+                      ((parentSegment.endMs - parentSegment.startMs) / 1000) * zoomPxPerSec,
+                    ),
+                    borderColor: theme.accent,
+                    backgroundColor: theme.surfaceElevated,
+                  },
+                ]}>
+                <Text style={{color: theme.textSecondary, fontSize: 9, fontWeight: '700'}} numberOfLines={1}>
+                  Parent: {parentSegment.label} ({parentSegment.startMs}–{parentSegment.endMs}ms)
+                </Text>
+              </View>
+            </View>
+          )}
+
+          {/* Active Mode Segment Blocks with Start/End Markers */}
           <View style={styles.segmentsLane}>
             {segments.map(seg => {
               if (seg.endMs <= seg.startMs) return null;
@@ -185,6 +264,12 @@ export const LyricsAudioTimeline: React.FC<LyricsAudioTimelineProps> = ({
                         : theme.success,
                     },
                   ]}>
+                  {seg.isSelected && onAdjustSelectedBoundary ? (
+                    <View
+                      {...startHandleResponder.panHandlers}
+                      style={[styles.dragHandleLeft, {backgroundColor: '#FFFFFF'}]}
+                    />
+                  ) : null}
                   <Text
                     numberOfLines={1}
                     style={{
@@ -194,6 +279,12 @@ export const LyricsAudioTimeline: React.FC<LyricsAudioTimelineProps> = ({
                     }}>
                     {seg.label}
                   </Text>
+                  {seg.isSelected && onAdjustSelectedBoundary ? (
+                    <View
+                      {...endHandleResponder.panHandlers}
+                      style={[styles.dragHandleRight, {backgroundColor: '#FFFFFF'}]}
+                    />
+                  ) : null}
                 </Pressable>
               );
             })}
@@ -208,7 +299,7 @@ export const LyricsAudioTimeline: React.FC<LyricsAudioTimelineProps> = ({
       </ScrollView>
 
       <Text style={{color: theme.textMuted, fontSize: 10}}>
-        Editing Mode: {mode.toUpperCase()} · Tap ruler to seek · Tap segment to select & jump
+        Mode: {mode.toUpperCase()} · Tap ruler to seek · Tap block to select · Drag white edges to resize
       </Text>
     </View>
   );
@@ -250,13 +341,26 @@ const styles = StyleSheet.create({
     borderRadius: 8,
   },
   timelineScroll: {
-    maxHeight: 118,
+    maxHeight: 138,
   },
   trackCanvas: {
-    height: 104,
+    minHeight: 122,
     position: 'relative',
     justifyContent: 'space-between',
     paddingVertical: 4,
+  },
+  parentLane: {
+    height: 18,
+    position: 'relative',
+  },
+  parentSpanBar: {
+    position: 'absolute',
+    height: 16,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderRadius: 4,
+    paddingHorizontal: 5,
+    justifyContent: 'center',
   },
   rulerRow: {
     height: 16,
@@ -282,8 +386,24 @@ const styles = StyleSheet.create({
     height: 28,
     borderWidth: 1,
     borderRadius: 6,
-    paddingHorizontal: 6,
+    paddingHorizontal: 8,
     justifyContent: 'center',
+  },
+  dragHandleLeft: {
+    position: 'absolute',
+    left: 0,
+    top: 2,
+    bottom: 2,
+    width: 4,
+    borderRadius: 2,
+  },
+  dragHandleRight: {
+    position: 'absolute',
+    right: 0,
+    top: 2,
+    bottom: 2,
+    width: 4,
+    borderRadius: 2,
   },
   playhead: {
     position: 'absolute',

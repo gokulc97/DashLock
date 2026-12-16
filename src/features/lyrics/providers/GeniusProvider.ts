@@ -53,11 +53,15 @@ export class GeniusProvider implements ILyricsProvider {
       const r = hit.result;
       return {
         id: `genius:${r?.id ?? 0}`,
+        sourceTrackId: r?.id ? String(r.id) : undefined,
+        sourceUrl: r?.url,
+        originalFormat: 'Genius API Metadata',
         title: r?.title ?? query.title,
         artist: r?.primary_artist?.name ?? query.artist,
         durationMs: 0,
         provider: this.id,
         syncLevel: 'plain',
+        timingSource: 'none',
         plainLyrics: r?.url ? `Lyrics reference: ${r.url}` : '',
       };
     });

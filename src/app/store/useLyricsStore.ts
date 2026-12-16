@@ -1,4 +1,9 @@
 import {LyricsDisplayMode} from '@/core/types';
+import {CanonicalLyricsDocument} from '@/features/lyrics/canonical/canonicalSchema';
+import {
+  fromCanonicalToLyricsDocument,
+  fromLyricsDocumentToCanonical,
+} from '@/features/lyrics/canonical/lyricsJsonParser';
 import {lyricsDiscoveryEngine} from '@/features/lyrics/engine/lyricsDiscoveryEngine';
 import {ActiveSyncState, LyricsDocument} from '@/features/lyrics/models/lyrics';
 import {resolveLyricsHierarchyForDisplay} from '@/features/lyrics/synchronization/lyricsHierarchyResolver';
@@ -16,6 +21,7 @@ export type LyricsSearchStatus =
 
 interface LyricsStore {
   document: LyricsDocument | null;
+  canonicalDocument: CanonicalLyricsDocument | null;
   isLoading: boolean;
   searchStatus: LyricsSearchStatus;
   candidatesChecked: number;
@@ -34,6 +40,7 @@ interface LyricsStore {
   updatePosition: (positionMs: number, mode?: LyricsDisplayMode) => void;
   recomputeForMode: (mode: LyricsDisplayMode, overridePositionMs?: number) => void;
   setDocument: (doc: LyricsDocument | null, mode?: LyricsDisplayMode) => void;
+  applyEditedCanonical: (canonical: CanonicalLyricsDocument) => void;
   clear: () => void;
 }
 
@@ -52,6 +59,7 @@ let activeAbortController: AbortController | null = null;
 
 export const useLyricsStore = create<LyricsStore>((set, get) => ({
   document: null,
+  canonicalDocument: null,
   isLoading: false,
   searchStatus: 'idle',
   candidatesChecked: 0,
@@ -77,7 +85,13 @@ export const useLyricsStore = create<LyricsStore>((set, get) => ({
       error: null,
       lastTrackSignature: sig,
       ...(isTrackChange
-        ? {document: null, syncState: EMPTY_SYNC, fromCache: false, candidatesChecked: 0}
+        ? {
+            document: null,
+            canonicalDocument: null,
+            syncState: EMPTY_SYNC,
+            fromCache: false,
+            candidatesChecked: 0,
+          }
         : {}),
     });
 
@@ -91,9 +105,13 @@ export const useLyricsStore = create<LyricsStore>((set, get) => ({
       const mode = useSettingsStore.getState().lyricsDisplayMode ?? 'word';
       const pos = get().lastPositionMs;
       const {resolvedDoc} = resolveLyricsHierarchyForDisplay(result.document, mode);
+      const canonical = result.document
+        ? result.document.canonicalSource ?? fromLyricsDocumentToCanonical(result.document, 'downloaded')
+        : null;
 
       set({
         document: result.document,
+        canonicalDocument: canonical,
         fromCache: result.fromCache,
         candidatesChecked: result.candidatesChecked,
         isLoading: false,
@@ -135,10 +153,28 @@ export const useLyricsStore = create<LyricsStore>((set, get) => ({
     const effectiveMode = mode ?? useSettingsStore.getState().lyricsDisplayMode ?? 'word';
     const pos = get().lastPositionMs;
     const {resolvedDoc} = resolveLyricsHierarchyForDisplay(doc, effectiveMode);
+    const canonical = doc
+      ? doc.canonicalSource ?? fromLyricsDocumentToCanonical(doc, 'downloaded')
+      : null;
     set({
       document: doc,
+      canonicalDocument: canonical,
       syncState: doc && pos > 0 ? computeSyncState(resolvedDoc, pos) : EMPTY_SYNC,
       searchStatus: doc ? 'ready' : 'idle',
+      error: null,
+    });
+  },
+
+  applyEditedCanonical: canonical => {
+    const displayDoc = fromCanonicalToLyricsDocument(canonical);
+    const effectiveMode = useSettingsStore.getState().lyricsDisplayMode ?? 'word';
+    const pos = get().lastPositionMs;
+    const {resolvedDoc} = resolveLyricsHierarchyForDisplay(displayDoc, effectiveMode);
+    set({
+      document: displayDoc,
+      canonicalDocument: canonical,
+      syncState: pos > 0 ? computeSyncState(resolvedDoc, pos) : EMPTY_SYNC,
+      searchStatus: 'ready',
       error: null,
     });
   },
@@ -147,6 +183,7 @@ export const useLyricsStore = create<LyricsStore>((set, get) => ({
     activeAbortController?.abort();
     set({
       document: null,
+      canonicalDocument: null,
       isLoading: false,
       searchStatus: 'idle',
       candidatesChecked: 0,

@@ -98,6 +98,10 @@ export function fromLyricsDocumentToCanonical(
   doc: LyricsDocument,
   sourceType: 'downloaded' | 'created' | 'imported' = 'downloaded',
 ): CanonicalLyricsDocument {
+  if (doc.canonicalSource) {
+    return doc.canonicalSource;
+  }
+
   const nowIso = new Date().toISOString();
   const origin: TimingOrigin =
     doc.timingSource === 'native'
@@ -107,6 +111,14 @@ export function fromLyricsDocumentToCanonical(
       : doc.timingSource === 'estimated'
       ? 'estimated'
       : 'none';
+  const originalOrigin: TimingOrigin =
+    doc.originalTimingSource === 'native'
+      ? 'provider'
+      : doc.originalTimingSource === 'aligned'
+      ? 'aligned'
+      : doc.originalTimingSource === 'estimated'
+      ? 'estimated'
+      : origin;
 
   const lines: CanonicalLine[] = doc.lines.map((line, lIdx) => {
     const words: CanonicalWord[] = (line.words ?? []).map((w, wIdx) => {
@@ -177,7 +189,7 @@ export function fromLyricsDocumentToCanonical(
 
   const canonical: CanonicalLyricsDocument = {
     schemaVersion: '1.0.0',
-    documentId: createStableId('doc'),
+    documentId: doc.id.startsWith('doc_') ? doc.id : createStableId('doc'),
     metadata: {
       title: doc.title,
       artist: doc.artist,
@@ -186,8 +198,12 @@ export function fromLyricsDocumentToCanonical(
       durationMs: Math.max(0, Math.round(doc.durationMs)),
       provider: doc.provider,
       sourceType,
-      createdAt: nowIso,
-      updatedAt: nowIso,
+      sourceTrackId: doc.sourceTrackId ?? doc.id,
+      sourceUrl: doc.sourceUrl,
+      originalFormat: doc.originalFormat,
+      documentVersion: doc.documentVersion ?? 1,
+      createdAt: doc.retrievedAt ? new Date(doc.retrievedAt).toISOString() : nowIso,
+      updatedAt: doc.updatedAt ? new Date(doc.updatedAt).toISOString() : nowIso,
     },
     sync: {
       status: 'not_synchronized',
@@ -200,10 +216,17 @@ export function fromLyricsDocumentToCanonical(
     tracks: [mainTrack],
     processing: {
       manualCorrectionsCount: 0,
+      documentVersion: doc.documentVersion ?? 1,
       validationWarnings: [],
       originalImportedSnapshot: {
         provider: doc.provider,
-        capturedAt: nowIso,
+        capturedAt: doc.retrievedAt ? new Date(doc.retrievedAt).toISOString() : nowIso,
+        syncLevel: doc.originalSyncLevel ?? doc.syncLevel,
+        timingSource: originalOrigin,
+        sourceTrackId: doc.sourceTrackId ?? doc.id,
+        sourceUrl: doc.sourceUrl,
+        originalFormat: doc.originalFormat,
+        language: doc.language || 'en',
         tracks: JSON.parse(JSON.stringify([mainTrack])) as CanonicalTrack[],
       },
     },
@@ -301,29 +324,40 @@ export function fromCanonicalToLyricsDocument(canonical: CanonicalLyricsDocument
       ? 'line'
       : 'plain';
 
+  const snap = canonical.processing.originalImportedSnapshot;
+  const mapOrigin = (orig?: TimingOrigin) =>
+    orig === 'provider' || orig === 'manually_verified'
+      ? 'native'
+      : orig === 'aligned'
+      ? 'aligned'
+      : orig === 'estimated'
+      ? 'estimated'
+      : 'none';
+
   return {
     id: canonical.documentId,
     trackId: mainTrack?.id,
+    sourceTrackId: canonical.metadata.sourceTrackId ?? snap?.sourceTrackId,
+    sourceUrl: canonical.metadata.sourceUrl ?? snap?.sourceUrl,
+    originalFormat: canonical.metadata.originalFormat ?? snap?.originalFormat,
+    originalSyncLevel: snap?.syncLevel ?? syncLevel,
+    originalTimingSource: snap ? mapOrigin(snap.timingSource) : mapOrigin(canonical.sync.timingSource),
+    documentVersion: canonical.metadata.documentVersion ?? canonical.processing.documentVersion ?? 1,
+    updatedAt: Date.parse(canonical.metadata.updatedAt) || Date.now(),
     title: canonical.metadata.title,
     artist: canonical.metadata.artist,
     album: canonical.metadata.album,
     durationMs: canonical.metadata.durationMs,
-    provider: canonical.metadata.provider,
+    provider: snap?.provider ?? canonical.metadata.provider,
     syncLevel,
-    timingSource:
-      canonical.sync.timingSource === 'provider' || canonical.sync.timingSource === 'manually_verified'
-        ? 'native'
-        : canonical.sync.timingSource === 'aligned'
-        ? 'aligned'
-        : canonical.sync.timingSource === 'estimated'
-        ? 'estimated'
-        : 'none',
+    timingSource: mapOrigin(canonical.sync.timingSource),
     language: canonical.metadata.language,
     confidence: canonical.sync.confidence ?? 0.9,
     plainLyrics: rawLines.map(l => l.text).join('\n'),
     lines,
     syncOffsetMs: canonical.sync.offsetMs,
-    retrievedAt: Date.parse(canonical.metadata.updatedAt) || Date.now(),
+    retrievedAt: Date.parse(snap?.capturedAt ?? canonical.metadata.createdAt) || Date.now(),
+    canonicalSource: canonical,
   };
 }
 
@@ -349,6 +383,10 @@ export function parseCanonicalLyricsJson(jsonString: string): CanonicalLyricsDoc
       isrc: parsed.metadata.isrc,
       provider: String(parsed.metadata.provider ?? 'manual'),
       sourceType: parsed.metadata.sourceType ?? 'imported',
+      sourceTrackId: parsed.metadata.sourceTrackId,
+      sourceUrl: parsed.metadata.sourceUrl,
+      originalFormat: parsed.metadata.originalFormat,
+      documentVersion: parsed.metadata.documentVersion ?? 1,
       audioReference: parsed.metadata.audioReference,
       pronunciationSystem: parsed.metadata.pronunciationSystem,
       createdAt: parsed.metadata.createdAt ?? new Date().toISOString(),

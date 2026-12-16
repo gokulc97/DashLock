@@ -166,6 +166,10 @@ export class LyricsDiscoveryEngine {
     return {
       ...rawDoc,
       syncLevel: validation.validatedSyncLevel,
+      originalSyncLevel: validation.validatedSyncLevel,
+      originalTimingSource: rawDoc.timingSource ?? 'none',
+      documentVersion: rawDoc.documentVersion ?? 1,
+      updatedAt: rawDoc.retrievedAt,
       confidenceCategory: validation.confidenceCategory,
       alignmentConfidence: validation.alignmentConfidence,
       lines: validation.sanitizedLines,
@@ -184,6 +188,9 @@ export class LyricsDiscoveryEngine {
       const parsed = parseTtml(candidate.ttmlLyrics);
       return {
         id: candidate.id,
+        sourceTrackId: candidate.sourceTrackId,
+        sourceUrl: candidate.sourceUrl,
+        originalFormat: candidate.originalFormat ?? 'TTML',
         title: candidate.title,
         artist: candidate.artist,
         album: candidate.album,
@@ -206,6 +213,9 @@ export class LyricsDiscoveryEngine {
       if (parsed.lines.length > 0) {
         return {
           id: candidate.id,
+          sourceTrackId: candidate.sourceTrackId,
+          sourceUrl: candidate.sourceUrl,
+          originalFormat: candidate.originalFormat ?? 'YRC',
           title: candidate.title,
           artist: candidate.artist,
           album: candidate.album,
@@ -228,6 +238,9 @@ export class LyricsDiscoveryEngine {
       const plain = candidate.plainLyrics || candidate.syllableLines.map(l => l.text).join('\n');
       return {
         id: candidate.id,
+        sourceTrackId: candidate.sourceTrackId,
+        sourceUrl: candidate.sourceUrl,
+        originalFormat: candidate.originalFormat ?? 'Structured JSON',
         title: candidate.title,
         artist: candidate.artist,
         album: candidate.album,
@@ -249,6 +262,9 @@ export class LyricsDiscoveryEngine {
       const parsed = parseLrc(candidate.syncedLyrics, candidate.durationMs || fallbackDurationMs, lang);
       return {
         id: candidate.id,
+        sourceTrackId: candidate.sourceTrackId,
+        sourceUrl: candidate.sourceUrl,
+        originalFormat: candidate.originalFormat ?? 'LRC',
         title: candidate.title,
         artist: candidate.artist,
         album: candidate.album,
@@ -269,6 +285,9 @@ export class LyricsDiscoveryEngine {
     const plainText = candidate.plainLyrics ?? '';
     return {
       id: candidate.id,
+      sourceTrackId: candidate.sourceTrackId,
+      sourceUrl: candidate.sourceUrl,
+      originalFormat: candidate.originalFormat ?? 'Plain Text',
       title: candidate.title,
       artist: candidate.artist,
       album: candidate.album,

@@ -101,12 +101,16 @@ export class LrclibProvider implements ILyricsProvider {
     const hasSynced = Boolean(item.syncedLyrics && item.syncedLyrics.trim().length > 0);
     return {
       id: `lrclib:${item.id}`,
+      sourceTrackId: String(item.id),
+      sourceUrl: `https://lrclib.net/api/get/${item.id}`,
+      originalFormat: hasSynced ? 'LRC' : 'Plain Text',
       title: item.trackName,
       artist: item.artistName,
       album: item.albumName,
       durationMs: Math.round((item.duration ?? 0) * 1000),
       provider: this.id,
       syncLevel: hasSynced ? 'line' : 'plain',
+      timingSource: hasSynced ? 'native' : 'none',
       plainLyrics: item.plainLyrics ?? '',
       syncedLyrics: item.syncedLyrics,
       isInstrumental: Boolean(item.instrumental),

@@ -79,7 +79,8 @@ export class LiriQoProvider implements ILyricsProvider {
     const headers: Record<string, string> = {Accept: 'application/json'};
     if (this.apiKey) headers.Authorization = `Bearer ${this.apiKey}`;
 
-    const res = await fetch(`${this.baseUrl}/lyrics?${params.join('&')}`, {headers, signal});
+    const queryUrl = `${this.baseUrl}/lyrics?${params.join('&')}`;
+    const res = await fetch(queryUrl, {headers, signal});
     if (!res.ok) return [];
 
     const data = (await res.json()) as LiriQoResponse;
@@ -89,6 +90,8 @@ export class LiriQoProvider implements ILyricsProvider {
       return [
         {
           id: `${providerAttr}:${query.artist}:${query.title}`,
+          sourceUrl: this.baseUrl,
+          originalFormat: 'TTML',
           title: data.trackName ?? query.title,
           artist: data.artistName ?? query.artist,
           album: data.albumName ?? query.album,
@@ -181,6 +184,8 @@ export class LiriQoProvider implements ILyricsProvider {
       return [
         {
           id: `${providerAttr}:${query.artist}:${query.title}`,
+          sourceUrl: this.baseUrl,
+          originalFormat: 'LiriQo JSON',
           title: data.trackName ?? query.title,
           artist: data.artistName ?? query.artist,
           album: data.albumName ?? query.album,
@@ -199,13 +204,15 @@ export class LiriQoProvider implements ILyricsProvider {
       return [
         {
           id: `${providerAttr}:${query.artist}:${query.title}`,
+          sourceUrl: this.baseUrl,
+          originalFormat: data.lrc ? 'LRC' : 'Plain Text',
           title: data.trackName ?? query.title,
           artist: data.artistName ?? query.artist,
           album: data.albumName ?? query.album,
           durationMs: data.duration ? toMs(data.duration) : query.durationMs ?? 0,
           provider: providerAttr,
           syncLevel: data.lrc ? 'line' : 'plain',
-          timingSource: 'native',
+          timingSource: data.lrc ? 'native' : 'none',
           language: data.language,
           syncedLyrics: data.lrc,
           plainLyrics: data.plain ?? '',

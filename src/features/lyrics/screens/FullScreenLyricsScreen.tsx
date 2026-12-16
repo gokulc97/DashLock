@@ -7,6 +7,7 @@ import {useLyricsStore} from '@/app/store/useLyricsStore';
 import {useMusicStore} from '@/app/store/useMusicStore';
 import {useSettingsStore} from '@/app/store/useSettingsStore';
 import {useTheme} from '@/core/theme/ThemeContext';
+import {EyeIcon} from '@/core/components/LyricsIcons';
 import {spacing} from '@/core/theme/tokens';
 import {MusicVisualEffectsLayer} from '@/features/standby/components/MusicVisualEffectsLayer';
 import {SyncLevelSelector} from '../components/SyncLevelSelector';
@@ -35,7 +36,9 @@ export const FullScreenLyricsScreen: React.FC<Props> = ({navigation}) => {
   const updateSettings = useSettingsStore(s => s.updateSettings);
 
   const [controlsVisible, setControlsVisible] = useState(true);
+  const [showInfoTooltip, setShowInfoTooltip] = useState(false);
   const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const tooltipTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const effectivePresentation = normalizeFullScreenStyle(presentation);
   const styleLabel = getFullScreenStyleLabel(effectivePresentation);
@@ -61,6 +64,10 @@ export const FullScreenLyricsScreen: React.FC<Props> = ({navigation}) => {
       if (hideTimerRef.current) {
         clearTimeout(hideTimerRef.current);
         hideTimerRef.current = null;
+      }
+      if (tooltipTimerRef.current) {
+        clearTimeout(tooltipTimerRef.current);
+        tooltipTimerRef.current = null;
       }
     };
   }, [scheduleHide]);
@@ -140,13 +147,6 @@ export const FullScreenLyricsScreen: React.FC<Props> = ({navigation}) => {
             <Pressable
               onPress={() => {
                 handleUserInteraction();
-                navigation.navigate('LyricsDetails');
-              }}>
-              <Text style={[styles.navBtn, {color: theme.textSecondary}]}>Info</Text>
-            </Pressable>
-            <Pressable
-              onPress={() => {
-                handleUserInteraction();
                 navigation.navigate('LyricsSearch');
               }}>
               <Text style={[styles.navBtn, {color: theme.accent}]}>Search</Text>
@@ -174,6 +174,39 @@ export const FullScreenLyricsScreen: React.FC<Props> = ({navigation}) => {
               {styleLabel}
             </Text>
           </Pressable>
+          <Text style={[styles.barDivider, {color: theme.textMuted}]}>·</Text>
+          <View style={styles.eyeWrapper}>
+            <Pressable
+              testID="fullscreen-lyrics-info-eye"
+              accessibilityRole="button"
+              accessibilityLabel="Lyrics Information"
+              accessibilityHint="Opens lyrics metadata, source provider, and conversion details"
+              hitSlop={10}
+              onPress={() => {
+                handleUserInteraction();
+                navigation.navigate('LyricsDetails');
+              }}
+              onLongPress={() => {
+                handleUserInteraction();
+                setShowInfoTooltip(true);
+                if (tooltipTimerRef.current) clearTimeout(tooltipTimerRef.current);
+                tooltipTimerRef.current = setTimeout(() => setShowInfoTooltip(false), 1800);
+              }}
+              style={styles.eyeButton}>
+              <EyeIcon size={17} color={theme.textPrimary} />
+            </Pressable>
+            {showInfoTooltip ? (
+              <View
+                style={[
+                  styles.tooltipBubble,
+                  {backgroundColor: theme.surfaceElevated, borderColor: theme.cardBorder},
+                ]}>
+                <Text style={[styles.tooltipText, {color: theme.textPrimary}]}>
+                  Lyrics Information
+                </Text>
+              </View>
+            ) : null}
+          </View>
         </View>
       </Animated.View>
     </View>
@@ -228,5 +261,30 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '800',
     letterSpacing: 1.2,
+  },
+  eyeWrapper: {
+    position: 'relative',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  eyeButton: {
+    paddingVertical: 3,
+    paddingHorizontal: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  tooltipBubble: {
+    position: 'absolute',
+    top: 26,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+    borderWidth: 1,
+    minWidth: 118,
+    alignItems: 'center',
+  },
+  tooltipText: {
+    fontSize: 10,
+    fontWeight: '700',
   },
 });

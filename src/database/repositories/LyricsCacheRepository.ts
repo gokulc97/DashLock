@@ -81,21 +81,51 @@ export class LyricsCacheRepository {
       lines = [];
     }
 
+    const syncLevel = (row.sync_level as SyncLevel) ?? 'plain';
+    const rawSynced = row.raw_synced_lyrics ? String(row.raw_synced_lyrics) : undefined;
+    const providerStr = String(row.provider);
+    const idStr = String(row.id);
+
+    const inferredFormat = rawSynced
+      ? rawSynced.includes('<tt')
+        ? 'TTML'
+        : /^\[\d+,\d+\]/m.test(rawSynced)
+        ? 'YRC'
+        : 'LRC'
+      : syncLevel === 'plain'
+      ? 'Plain Text'
+      : 'LRC';
+    const inferredTrackId = idStr.includes(':') ? idStr.split(':').slice(1).join(':') : idStr;
+    const inferredUrl =
+      providerStr === 'lrclib' && /^\d+$/.test(inferredTrackId)
+        ? `https://lrclib.net/api/get/${inferredTrackId}`
+        : providerStr === 'netease' && /^\d+$/.test(inferredTrackId)
+        ? `https://music.163.com/song?id=${inferredTrackId}`
+        : undefined;
+
     return {
-      id: String(row.id),
+      id: idStr,
+      sourceTrackId: inferredTrackId,
+      sourceUrl: inferredUrl,
+      originalFormat: inferredFormat,
+      originalSyncLevel: syncLevel,
+      originalTimingSource: syncLevel === 'plain' ? 'none' : 'native',
+      documentVersion: 1,
       title: String(row.title),
       artist: String(row.artist),
       album: row.album ? String(row.album) : undefined,
       durationMs: Number(row.duration_ms),
-      provider: String(row.provider),
-      syncLevel: (row.sync_level as SyncLevel) ?? 'plain',
+      provider: providerStr,
+      syncLevel,
+      timingSource: syncLevel === 'plain' ? 'none' : 'native',
       language: String(row.language ?? 'und'),
       confidence: Number(row.confidence),
       plainLyrics: String(row.plain_lyrics ?? ''),
-      rawSyncedLyrics: row.raw_synced_lyrics ? String(row.raw_synced_lyrics) : undefined,
+      rawSyncedLyrics: rawSynced,
       lines,
       isInstrumental: Number(row.is_instrumental) === 1,
       retrievedAt: Number(row.retrieved_at),
+      updatedAt: Number(row.retrieved_at),
     };
   }
 

@@ -253,3 +253,79 @@ export function updatePhonemeTiming(
 
   return finalizeDocumentUpdate({...doc, tracks});
 }
+
+export function resequenceLines(lines: CanonicalLine[]): CanonicalLine[] {
+  return lines.map((l, idx) => ({...l, sequence: idx + 1}));
+}
+
+export function resequenceWords(words: CanonicalWord[]): CanonicalWord[] {
+  return words.map((w, idx) => ({...w, sequence: idx + 1}));
+}
+
+export function resequencePhonemes(phonemes: CanonicalPhoneme[]): CanonicalPhoneme[] {
+  return phonemes.map((p, idx) => ({...p, sequence: idx + 1}));
+}
+
+export function hasVerifiedPhonemesInSyllable(syl: CanonicalSyllable): boolean {
+  return syl.phonemes.some(p => p.timingOrigin === 'manually_verified');
+}
+
+export function updateLineTextAndPreserveChildren(
+  doc: CanonicalLyricsDocument,
+  lineId: string,
+  newText: string,
+): CanonicalLyricsDocument {
+  const cleanText = newText.trim();
+  const tracks = doc.tracks.map(t => ({
+    ...t,
+    lines: t.lines.map(l => {
+      if (l.id !== lineId) return l;
+      const joinedWords = l.words.map(w => w.text).join('').replace(/\s+/g, '').toLowerCase();
+      const targetNorm = cleanText.replace(/\s+/g, '').toLowerCase();
+      const changedVsChildren = l.words.length > 0 && joinedWords !== targetNorm;
+      return {
+        ...l,
+        text: cleanText || l.text,
+        words: changedVsChildren
+          ? l.words.map(w => ({...w, needsReview: true}))
+          : l.words,
+      };
+    }),
+  }));
+  return finalizeDocumentUpdate({...doc, tracks});
+}
+
+export function updateWordTextAndSyncParent(
+  doc: CanonicalLyricsDocument,
+  lineId: string,
+  wordId: string,
+  newText: string,
+): CanonicalLyricsDocument {
+  const cleanText = newText.trim();
+  if (!cleanText) return doc;
+  const tracks = doc.tracks.map(t => ({
+    ...t,
+    lines: t.lines.map(l => {
+      if (l.id !== lineId) return l;
+      const words = l.words.map(w => {
+        if (w.id !== wordId) return w;
+        const sylJoined = w.syllables.map(s => s.text).join('').toLowerCase();
+        const changedVsSyls =
+          w.syllables.length > 0 && sylJoined !== cleanText.replace(/\s+/g, '').toLowerCase();
+        return {
+          ...w,
+          text: cleanText,
+          syllables: changedVsSyls
+            ? w.syllables.map(s => ({...s, needsReview: true}))
+            : w.syllables,
+        };
+      });
+      return {
+        ...l,
+        text: words.map(w => w.text).join(' '),
+        words,
+      };
+    }),
+  }));
+  return finalizeDocumentUpdate({...doc, tracks});
+}

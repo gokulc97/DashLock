@@ -82,13 +82,16 @@ export class NeteaseProvider implements ILyricsProvider {
 
             candidates.push({
               id: `netease:${song.id}`,
+              sourceTrackId: String(song.id),
+              sourceUrl: `https://music.163.com/song?id=${song.id}`,
+              originalFormat: yrcOrK ? 'YRC (NetEase Karaoke)' : lrc ? 'LRC' : 'Plain Text',
               title: song.name,
               artist: song.artists?.map(a => a.name).filter(Boolean).join(', ') || query.artist,
               album: song.album?.name,
               durationMs: song.duration ?? 0,
               provider: this.id,
               syncLevel: yrcOrK ? 'syllable' : lrc ? 'line' : 'plain',
-              timingSource: 'native',
+              timingSource: yrcOrK || lrc ? 'native' : 'none',
               yrcLyrics: yrcOrK,
               syncedLyrics: lrc,
             });

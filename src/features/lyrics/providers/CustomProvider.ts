@@ -58,6 +58,9 @@ export class CustomProvider implements ILyricsProvider {
     return [
       {
         id: data.id ?? `custom:${query.artist}:${query.title}`,
+        sourceTrackId: data.id,
+        sourceUrl: this.endpointUrl,
+        originalFormat: data.syllableLines ? 'Custom JSON (Syllable)' : data.syncedLyrics ? 'LRC' : 'Plain Text',
         title: data.title ?? query.title,
         artist: data.artist ?? query.artist,
         album: data.album,

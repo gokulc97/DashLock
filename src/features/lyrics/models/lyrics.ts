@@ -1,3 +1,5 @@
+import type {CanonicalLyricsDocument} from '../canonical/canonicalSchema';
+
 export type SyncLevel = 'syllable' | 'character' | 'word' | 'line' | 'plain';
 
 export type TimingSource = 'native' | 'aligned' | 'estimated' | 'none';
@@ -67,6 +69,13 @@ export interface LyricLine {
 export interface LyricsDocument {
   id: string;
   trackId?: string;
+  sourceTrackId?: string;
+  sourceUrl?: string;
+  originalFormat?: string;
+  originalSyncLevel?: SyncLevel;
+  originalTimingSource?: TimingSource;
+  documentVersion?: number;
+  updatedAt?: number;
   title: string;
   artist: string;
   album?: string;
@@ -85,6 +94,7 @@ export interface LyricsDocument {
   syncOffsetMs?: number;
   processingStatus?: string;
   retrievedAt: number;
+  canonicalSource?: CanonicalLyricsDocument;
 }
 
 export interface LyricsSearchQuery {
@@ -97,6 +107,9 @@ export interface LyricsSearchQuery {
 
 export interface LyricsProviderCandidate {
   id: string;
+  sourceTrackId?: string;
+  sourceUrl?: string;
+  originalFormat?: string;
   title: string;
   artist: string;
   album?: string;
