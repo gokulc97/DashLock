@@ -11,28 +11,34 @@ export const SYNC_MODE_CYCLE: readonly LyricsDisplayMode[] = [
   'phoneme',
 ];
 
-export const FULLSCREEN_STYLE_CYCLE: readonly LyricsPresentationStyle[] = [
+export type FullScreenPresentationStyle =
+  | 'apple_music'
+  | 'minimal_centered'
+  | 'fullscreen_immersive'
+  | 'active_word';
+
+export const FULLSCREEN_STYLE_CYCLE: readonly FullScreenPresentationStyle[] = [
   'apple_music',
   'minimal_centered',
   'fullscreen_immersive',
+  'active_word',
 ];
 
-const FULLSCREEN_STYLE_LABELS: Record<
-  'apple_music' | 'minimal_centered' | 'fullscreen_immersive',
-  string
-> = {
+const FULLSCREEN_STYLE_LABELS: Record<FullScreenPresentationStyle, string> = {
   apple_music: 'APPLE',
   minimal_centered: 'MINIMAL',
   fullscreen_immersive: 'IMMERSIVE',
+  active_word: 'FOCUS',
 };
 
 export function normalizeFullScreenStyle(
   current: LyricsPresentationStyle,
-): 'apple_music' | 'minimal_centered' | 'fullscreen_immersive' {
+): FullScreenPresentationStyle {
   if (
     current === 'apple_music' ||
     current === 'minimal_centered' ||
-    current === 'fullscreen_immersive'
+    current === 'fullscreen_immersive' ||
+    current === 'active_word'
   ) {
     return current;
   }
@@ -45,14 +51,11 @@ export function getFullScreenStyleLabel(current: LyricsPresentationStyle): strin
 
 export function cycleNextPresentationStyle(
   current: LyricsPresentationStyle,
-): 'apple_music' | 'minimal_centered' | 'fullscreen_immersive' {
+): FullScreenPresentationStyle {
   const normalized = normalizeFullScreenStyle(current);
   const idx = FULLSCREEN_STYLE_CYCLE.indexOf(normalized);
   const nextIdx = (idx + 1) % FULLSCREEN_STYLE_CYCLE.length;
-  return FULLSCREEN_STYLE_CYCLE[nextIdx] as
-    | 'apple_music'
-    | 'minimal_centered'
-    | 'fullscreen_immersive';
+  return FULLSCREEN_STYLE_CYCLE[nextIdx]!;
 }
 
 export function cycleNextSyncMode(current: LyricsDisplayMode): LyricsDisplayMode {

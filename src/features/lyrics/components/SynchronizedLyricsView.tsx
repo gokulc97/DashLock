@@ -13,6 +13,7 @@ import {
 import {ActiveSyncState, LyricLine, LyricsDocument} from '../models/lyrics';
 import {resolveLyricsColorsForMode} from '../synchronization/lyricsColorResolver';
 import {resolveLyricsHierarchyForDisplay} from '../synchronization/lyricsHierarchyResolver';
+import {ActiveWordSpotlightView} from './ActiveWordSpotlightView';
 import {isNativeKaraokeViewAvailable, KaraokeLineText} from './KaraokeLineText';
 import {SyllableText} from './SyllableText';
 
@@ -276,9 +277,14 @@ export const SynchronizedLyricsView: React.FC<SynchronizedLyricsViewProps> = ({
     usesNativeProgressive && session ? 0 : s.lastPositionMs,
   );
 
+  const isFocusMode = presentation === 'active_word';
+
   const resolved = useMemo(
-    () => resolveLyricsHierarchyForDisplay(document, displayMode),
-    [document, displayMode],
+    () =>
+      isFocusMode
+        ? {resolvedDoc: document, modeUnavailableReason: null}
+        : resolveLyricsHierarchyForDisplay(document, displayMode),
+    [document, displayMode, isFocusMode],
   );
   const activeDoc = resolved.resolvedDoc;
 
@@ -343,6 +349,19 @@ export const SynchronizedLyricsView: React.FC<SynchronizedLyricsViewProps> = ({
     },
     [centerLine],
   );
+
+  if (isFocusMode) {
+    return (
+      <ActiveWordSpotlightView
+        document={document}
+        syncState={syncState}
+        styleSettings={styleSettings}
+        isLoading={isLoading}
+        error={error}
+        compact={compact}
+      />
+    );
+  }
 
   if (isLoading) {
     return (

@@ -700,7 +700,7 @@ describe('StandBy Lyrics Panel 4-Mode Sync & Hierarchy Resolver', () => {
       expect(styleToggle()).toHaveLength(1);
       expect(extractText(styleToggle()[0]!.children)).toBe('APPLE');
 
-      // Cycle: APPLE -> MINIMAL -> IMMERSIVE -> APPLE
+      // Cycle: APPLE -> MINIMAL -> IMMERSIVE -> FOCUS -> APPLE
       act(() => styleToggle()[0]!.props.onPress());
       expect(useSettingsStore.getState().lyricsPresentation).toBe('minimal_centered');
       expect(extractText(styleToggle()[0]!.children)).toBe('MINIMAL');
@@ -708,6 +708,10 @@ describe('StandBy Lyrics Panel 4-Mode Sync & Hierarchy Resolver', () => {
       act(() => styleToggle()[0]!.props.onPress());
       expect(useSettingsStore.getState().lyricsPresentation).toBe('fullscreen_immersive');
       expect(extractText(styleToggle()[0]!.children)).toBe('IMMERSIVE');
+
+      act(() => styleToggle()[0]!.props.onPress());
+      expect(useSettingsStore.getState().lyricsPresentation).toBe('active_word');
+      expect(extractText(styleToggle()[0]!.children)).toBe('FOCUS');
 
       act(() => styleToggle()[0]!.props.onPress());
       expect(useSettingsStore.getState().lyricsPresentation).toBe('apple_music');
@@ -952,6 +956,160 @@ describe('StandBy Lyrics Panel 4-Mode Sync & Hierarchy Resolver', () => {
       expect(getScale(lineViews[2])).toBe(1);
     } finally {
       if (lineViewTree) act(() => lineViewTree!.unmount());
+    }
+  });
+
+  it('renders ONLY the active word with syllable highlighting and smooth scale-up/scale-down transition in FOCUS (active_word) mode', () => {
+    jest.useFakeTimers();
+    const {View} = require('react-native');
+    const extractText = (item: any): string => {
+      if (typeof item === 'string' || typeof item === 'number') return String(item);
+      if (Array.isArray(item)) return item.map(extractText).join('');
+      if (item && item.children) return extractText(item.children);
+      return '';
+    };
+
+    const sylWordDoc: LyricsDocument = {
+      id: 'focus_doc_1',
+      title: 'Focus Track',
+      artist: 'Solo',
+      durationMs: 12000,
+      provider: 'liriqo:apple',
+      syncLevel: 'syllable',
+      timingSource: 'native',
+      language: 'en',
+      confidence: 0.96,
+      plainLyrics: 'Golden moonlight\nAfterglow',
+      lines: [
+        {
+          index: 0,
+          text: 'Golden moonlight',
+          startTimeMs: 1000,
+          endTimeMs: 4000,
+          timingOrigin: 'provider',
+          words: [
+            {
+              id: 'w_gold',
+              text: 'Golden',
+              startTimeMs: 1000,
+              endTimeMs: 2200,
+              timingOrigin: 'provider',
+              syllables: [
+                {id: 's_go', text: 'Gold', startTimeMs: 1000, endTimeMs: 1600, confidence: 1, source: 'native'},
+                {id: 's_en', text: 'en', startTimeMs: 1600, endTimeMs: 2200, confidence: 1, source: 'native'},
+              ],
+            },
+            {
+              id: 'w_moon',
+              text: 'moonlight',
+              startTimeMs: 2200,
+              endTimeMs: 4000,
+              timingOrigin: 'provider',
+              syllables: [
+                {id: 's_mo', text: 'moon', startTimeMs: 2200, endTimeMs: 3100, confidence: 1, source: 'native'},
+                {id: 's_li', text: 'light', startTimeMs: 3100, endTimeMs: 4000, confidence: 1, source: 'native'},
+              ],
+            },
+          ],
+        },
+        {
+          index: 1,
+          text: 'Afterglow',
+          startTimeMs: 4200,
+          endTimeMs: 6500,
+          timingOrigin: 'provider',
+          words: [
+            {
+              id: 'w_after',
+              text: 'Afterglow',
+              startTimeMs: 4200,
+              endTimeMs: 6500,
+              timingOrigin: 'provider',
+              syllables: [
+                {id: 's_af', text: 'Af', startTimeMs: 4200, endTimeMs: 5000, confidence: 1, source: 'native'},
+                {id: 's_ter', text: 'ter', startTimeMs: 5000, endTimeMs: 5700, confidence: 1, source: 'native'},
+                {id: 's_gl', text: 'glow', startTimeMs: 5700, endTimeMs: 6500, confidence: 1, source: 'native'},
+              ],
+            },
+          ],
+        },
+      ],
+      retrievedAt: Date.now(),
+    };
+
+    // Works even when displayMode is 'line' because ActiveWordSpotlightView resolves syllable hierarchy
+    useSettingsStore.getState().updateSettings({
+      lyricsPresentation: 'active_word',
+      lyricsDisplayMode: 'line',
+    });
+    useLyricsStore.getState().setDocument(sylWordDoc, 'line');
+    useLyricsStore.getState().updatePosition(1300, 'line'); // 1st syllable 'Gold' of 'Golden' active
+
+    let tree: renderer.ReactTestRenderer | null = null;
+    try {
+      act(() => {
+        tree = renderer.create(
+          React.createElement(SynchronizedLyricsView, {
+            document: useLyricsStore.getState().document,
+            syncState: useLyricsStore.getState().syncState,
+            styleSettings: DEFAULT_LYRICS_STYLE,
+            presentation: 'active_word',
+            displayMode: 'line',
+          }),
+        );
+      });
+
+      const activeSlots = () =>
+        tree!.root.findAll(n => n.type === View && n.props.testID === 'active-word-spotlight-slot');
+      const exitingSlots = () =>
+        tree!.root.findAll(n => n.type === View && n.props.testID === 'exiting-word-spotlight-slot');
+      const renderedStrings = () =>
+        tree!.root.findAllByType('Text' as any).map(n => extractText(n.children));
+
+      // Only 'Golden' ('Gold' + 'en') is rendered — upcoming 'moonlight' & 'Afterglow' are NOT rendered
+      expect(activeSlots()).toHaveLength(1);
+      expect(exitingSlots()).toHaveLength(0);
+      expect(extractText(activeSlots()[0]!.children)).toBe('Golden');
+      expect(renderedStrings()).toContain('Gold');
+      expect(renderedStrings()).toContain('en');
+      expect(renderedStrings().some(t => t.includes('moon') || t.includes('After'))).toBe(false);
+
+      // During 1st syllable ('Gold' @ 1300ms), 'Gold' is brighter/highlighted while 'en' stays dimmed
+      const spansAt1300 = activeSlots()[0]!.findAllByType('Text' as any);
+      const goldSpan = spansAt1300.find(n => n.props.children === 'Gold');
+      const enSpan = spansAt1300.find(n => n.props.children === 'en');
+      expect(goldSpan?.props.style?.fontSize).toBeGreaterThan(enSpan?.props.style?.fontSize);
+
+      // Advance to word 2 ('moonlight' @ 2500ms):
+      // 'Golden' smoothly transitions into exiting slot (scaling down), while 'moonlight' enters active slot
+      act(() => {
+        useLyricsStore.getState().updatePosition(2500, 'line');
+        tree!.update(
+          React.createElement(SynchronizedLyricsView, {
+            document: useLyricsStore.getState().document,
+            syncState: useLyricsStore.getState().syncState,
+            styleSettings: DEFAULT_LYRICS_STYLE,
+            presentation: 'active_word',
+            displayMode: 'line',
+          }),
+        );
+      });
+      expect(activeSlots()).toHaveLength(1);
+      expect(exitingSlots()).toHaveLength(1);
+      expect(extractText(activeSlots()[0]!.children)).toBe('moonlight');
+      expect(extractText(exitingSlots()[0]!.children)).toBe('Golden');
+
+      // Once exit scale-down duration completes, 'Golden' is pruned — strictly ONLY 'moonlight' remains
+      act(() => {
+        jest.advanceTimersByTime(240);
+      });
+      expect(exitingSlots()).toHaveLength(0);
+      expect(activeSlots()).toHaveLength(1);
+      expect(extractText(activeSlots()[0]!.children)).toBe('moonlight');
+      expect(renderedStrings().some(t => t.includes('Gold') || t.includes('After'))).toBe(false);
+    } finally {
+      if (tree) act(() => tree!.unmount());
+      jest.useRealTimers();
     }
   });
 });

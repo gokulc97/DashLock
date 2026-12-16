@@ -10,10 +10,13 @@ import {
   MODE_COLOR_LABELS,
   resolveLyricsColorsForMode,
 } from '../synchronization/lyricsColorResolver';
-import {normalizeFullScreenStyle} from '../synchronization/lyricsModeController';
+import {
+  FullScreenPresentationStyle,
+  normalizeFullScreenStyle,
+} from '../synchronization/lyricsModeController';
 
 const PRESENTATION_MODES: Array<{
-  id: 'apple_music' | 'minimal_centered' | 'fullscreen_immersive';
+  id: FullScreenPresentationStyle;
   label: string;
   desc: string;
 }> = [
@@ -31,6 +34,11 @@ const PRESENTATION_MODES: Array<{
     id: 'fullscreen_immersive',
     label: 'Immersive Visual',
     desc: 'Ambient particles + dynamic glow + progressive highlight',
+  },
+  {
+    id: 'active_word',
+    label: 'Word Focus',
+    desc: 'Active word only with syllable highlighting & smooth scale transition',
   },
 ];
 

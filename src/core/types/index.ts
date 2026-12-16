@@ -17,7 +17,8 @@ export type LyricsPresentationStyle =
   | 'apple_music'
   | 'minimal_centered'
   | 'floating'
-  | 'fullscreen_immersive';
+  | 'fullscreen_immersive'
+  | 'active_word';
 
 export type LyricsDisplayMode = 'line' | 'word' | 'syllable' | 'phoneme';
 
