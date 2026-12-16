@@ -11,7 +11,6 @@ import {LyricsPresentationStyle} from '@/core/types';
 import {MusicVisualEffectsLayer} from '@/features/standby/components/MusicVisualEffectsLayer';
 import {SyncLevelSelector} from '../components/SyncLevelSelector';
 import {SynchronizedLyricsView} from '../components/SynchronizedLyricsView';
-import {switchLyricsDisplayMode} from '../synchronization/lyricsModeController';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'FullScreenLyrics'>;
 
@@ -64,10 +63,7 @@ export const FullScreenLyricsScreen: React.FC<Props> = ({navigation}) => {
       </View>
 
       <View style={styles.modeBar}>
-        <SyncLevelSelector
-          mode={displayMode}
-          onChange={switchLyricsDisplayMode}
-        />
+        <SyncLevelSelector mode={displayMode} />
       </View>
 
       <View style={styles.styleBar}>
@@ -117,7 +113,9 @@ const styles = StyleSheet.create({
   navBtn: {fontSize: 14, fontWeight: '700'},
   headerActions: {flexDirection: 'row', gap: 12},
   modeBar: {
-    paddingTop: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingTop: 6,
     paddingBottom: 2,
   },
   styleBar: {

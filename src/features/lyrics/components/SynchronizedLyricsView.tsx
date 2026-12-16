@@ -167,6 +167,7 @@ const AnimatedLyricLineInner: React.FC<AnimatedLyricLineProps> = ({
                 activeSyllableIndex={isActiveWord ? syncState.syllableIndex : -1}
                 activePhonemeIndex={isActiveWord ? syncState.phonemeIndex : -1}
                 phonemeProgress={syncState.phonemeProgress}
+                currentPositionMs={fallbackPositionMs}
                 isLightTheme={isLightTheme}
                 fontSize={fontSize}
                 fontFamily={fontFamily}
@@ -257,6 +258,8 @@ export const SynchronizedLyricsView: React.FC<SynchronizedLyricsViewProps> = ({
   const scrollRef = useRef<ScrollView>(null);
   const lineLayouts = useRef<Record<number, {y: number; height: number}>>({});
   const lastScrolledLineRef = useRef<number>(-999);
+  const activeLineIdxRef = useRef<number>(syncState.lineIndex);
+  activeLineIdxRef.current = syncState.lineIndex;
   const pendingCenterIdxRef = useRef<number | null>(null);
   const [viewportHeight, setViewportHeight] = useState(0);
 
@@ -290,14 +293,21 @@ export const SynchronizedLyricsView: React.FC<SynchronizedLyricsViewProps> = ({
       }
       const box = lineLayouts.current[targetIdx];
       if (!box) return false;
-      const targetY = Math.max(0, box.y + box.height / 2 - viewportHeight / 2);
+      const targetY = Math.max(0, Math.round(box.y + box.height / 2 - viewportHeight / 2));
       scrollRef.current.scrollTo({y: targetY, animated});
       return true;
     },
     [viewportHeight],
   );
 
-  // Scroll smoothly ONLY when the active line actually changes
+  // Reset layout boxes ONLY when a new song document is loaded
+  useEffect(() => {
+    lineLayouts.current = {};
+    lastScrolledLineRef.current = -999;
+    pendingCenterIdxRef.current = activeLineIdxRef.current;
+  }, [document]);
+
+  // Center active parent line smoothly ONLY when active line changes (never on intra-line word/syllable/phoneme ticks)
   useEffect(() => {
     if (syncState.lineIndex === lastScrolledLineRef.current) return;
     const isInitial = lastScrolledLineRef.current === -999;
@@ -307,22 +317,17 @@ export const SynchronizedLyricsView: React.FC<SynchronizedLyricsViewProps> = ({
     }
   }, [syncState.lineIndex, centerLine]);
 
-  // Re-center without scroll jump when viewport resizes or mode layout density changes
+  // Re-center without wiping valid layout boxes when mode changes or viewport resizes
   useEffect(() => {
-    lineLayouts.current = {};
-    pendingCenterIdxRef.current = syncState.lineIndex;
+    const target = activeLineIdxRef.current;
+    pendingCenterIdxRef.current = target;
     const raf = requestAnimationFrame(() => {
-      if (centerLine(syncState.lineIndex, false)) {
+      if (centerLine(target, false)) {
         pendingCenterIdxRef.current = null;
       }
     });
     return () => cancelAnimationFrame(raf);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [displayMode, viewportHeight, document]);
-
-  useEffect(() => {
-    lastScrolledLineRef.current = syncState.lineIndex;
-  }, [document]);
+  }, [displayMode, viewportHeight, centerLine]);
 
   const handleMeasureLayout = useCallback(
     (idx: number, y: number, height: number) => {
@@ -375,9 +380,8 @@ export const SynchronizedLyricsView: React.FC<SynchronizedLyricsViewProps> = ({
       ? 'monospace'
       : undefined;
 
-  const halfViewport = viewportHeight > 0 ? Math.round(viewportHeight * 0.44) : 32;
-  const topPad = Math.max(20, halfViewport);
-  const bottomPad = Math.max(40, halfViewport + 12);
+  const topPad = viewportHeight > 0 ? Math.max(20, Math.round(viewportHeight * 0.46)) : 32;
+  const bottomPad = viewportHeight > 0 ? Math.max(40, Math.round(viewportHeight * 0.52)) : 48;
 
   return (
     <ScrollView

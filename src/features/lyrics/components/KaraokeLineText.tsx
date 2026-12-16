@@ -30,6 +30,7 @@ interface NativeKaraokeLineViewProps {
   fontFamily?: string;
   lineSpacing: number;
   textAlign: 'left' | 'center' | 'right';
+  highlightMode?: KaraokeGranularity;
   lineFlags: [boolean, boolean];
   playbackSnapshot: [number, number, number, number];
   palette: [string, string, string, string];
@@ -148,6 +149,7 @@ export const KaraokeLineText: React.FC<KaraokeLineTextProps> = ({
           fontFamily={fontFamily}
           lineSpacing={lineSpacing}
           textAlign={textAlign}
+          highlightMode={granularity}
           lineFlags={lineFlags}
           playbackSnapshot={playbackSnapshot}
           palette={palette}
@@ -247,15 +249,25 @@ export const KaraokeLineText: React.FC<KaraokeLineTextProps> = ({
           // Completed segments inside the active line ALWAYS stay bright white without fading
           spanColor = activeTextColor;
         } else if (frame.state === 'active') {
-          spanColor = interpolateHexGray(
-            0.35,
-            1.0,
-            Math.max(0.3, frame.progress),
-            isLight,
-          );
-          if (enableGlow && frame.progress > 0.02) {
-            shadowColor = subtleGlowColor;
-            shadowRadius = 6 + 4 * frame.progress;
+          if (granularity === 'word') {
+            // WORD mode highlights the ENTIRE word uniformly with full brightness + subtle glow
+            spanColor = activeTextColor;
+            if (enableGlow) {
+              shadowColor = subtleGlowColor;
+              shadowRadius = 10;
+            }
+          } else {
+            // SYLLABLE mode sweeps progressively from dim to bright white + glow
+            spanColor = interpolateHexGray(
+              0.35,
+              1.0,
+              Math.max(0.3, frame.progress),
+              isLight,
+            );
+            if (enableGlow && frame.progress > 0.02) {
+              shadowColor = subtleGlowColor;
+              shadowRadius = 6 + 4 * frame.progress;
+            }
           }
         }
 

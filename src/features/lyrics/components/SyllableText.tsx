@@ -11,6 +11,7 @@ interface SyllableTextProps {
   activeSyllableIndex: number;
   activePhonemeIndex: number;
   phonemeProgress: number;
+  currentPositionMs?: number;
   isLightTheme: boolean;
   fontSize: number;
   fontFamily?: string;
@@ -20,10 +21,10 @@ interface SyllableTextProps {
 /**
  * Pure typography-first renderer for PHONEME mode:
  * - Zero boxes, zero pills, zero borders, zero background chips
- * - Completed phonemes inside current line stay crisp bright white
- * - Active phoneme is brightest white with subtle glow
+ * - Completed phonemes inside current line stay crisp bright white (#FFFFFF)
+ * - Current phoneme is brightest white with subtle glow
  * - Upcoming phonemes are dimmed dark grey
- * - Preserves parent word caption cleanly underneath each IPA group
+ * - Backward/forward seeks recalculate directly from timestamps
  */
 export const SyllableText: React.FC<SyllableTextProps> = ({
   word,
@@ -34,6 +35,7 @@ export const SyllableText: React.FC<SyllableTextProps> = ({
   activeSyllableIndex,
   activePhonemeIndex,
   phonemeProgress,
+  currentPositionMs,
   isLightTheme,
   fontSize,
   fontFamily,
@@ -87,18 +89,30 @@ export const SyllableText: React.FC<SyllableTextProps> = ({
     );
   }
 
+  const useTimestamps = typeof currentPositionMs === 'number' && currentPositionMs > 0;
+
   return (
     <View style={styles.phonemeWordSlot}>
       <Text style={[styles.wordText, {fontSize: phonemeFontSize, fontFamily}]}>
         {flatPhonemes.map(({phoneme, sIdx, pIdx}, idx) => {
+          const isCompletedByTime = useTimestamps && currentPositionMs! >= phoneme.endTimeMs;
+          const isActiveByTime =
+            useTimestamps &&
+            currentPositionMs! >= phoneme.startTimeMs &&
+            currentPositionMs! < phoneme.endTimeMs;
+
           const isCompletedInCurrentLine =
             isActiveLine &&
-            (isCompletedWordInLine ||
+            (isCompletedByTime ||
+              isCompletedWordInLine ||
               (isActiveWord &&
                 (sIdx < activeSyllableIndex ||
                   (sIdx === activeSyllableIndex && pIdx < activePhonemeIndex))));
           const isCurrentPhn =
-            isActiveLine && isActiveWord && sIdx === activeSyllableIndex && pIdx === activePhonemeIndex;
+            isActiveLine &&
+            (useTimestamps
+              ? isActiveByTime
+              : isActiveWord && sIdx === activeSyllableIndex && pIdx === activePhonemeIndex);
 
           const color = !isActiveLine
             ? isPastLine
@@ -138,7 +152,7 @@ export const SyllableText: React.FC<SyllableTextProps> = ({
               : isActiveWord || isCompletedWordInLine
               ? brightColor
               : upcomingColor,
-            opacity: isActiveWord ? 0.92 : isCompletedWordInLine ? 0.72 : 0.45,
+            opacity: isActiveWord ? 0.92 : isCompletedWordInLine ? 0.85 : 0.45,
           },
         ]}>
         {word.text}

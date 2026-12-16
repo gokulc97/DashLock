@@ -7,7 +7,14 @@ jest.mock('react-native-reanimated', () => {
       View: ({children, ...rest}: any) => React.createElement(View, rest, children),
     },
     useAnimatedStyle: (fn: () => any) => fn(),
+    useSharedValue: (val: any) => ({value: val}),
     withTiming: (val: any) => val,
+    withRepeat: (val: any) => val,
+    Easing: {
+      inOut: (fn: any) => fn,
+      sin: (x: number) => x,
+      quad: (x: number) => x,
+    },
   };
 });
 
@@ -19,8 +26,11 @@ import {useSettingsStore} from '@/app/store/useSettingsStore';
 import {fromCanonicalToLyricsDocument} from '@/features/lyrics/canonical/lyricsJsonParser';
 import {LyricsWidget} from '@/features/dashboard/widgets/LyricsWidget';
 import {KaraokeLineText} from '@/features/lyrics/components/KaraokeLineText';
-import {SyncLevelSelector} from '@/features/lyrics/components/SyncLevelSelector';
+import {SyllableText} from '@/features/lyrics/components/SyllableText';
+import {SynchronizedLyricsView} from '@/features/lyrics/components/SynchronizedLyricsView';
+import {FullScreenLyricsScreen} from '@/features/lyrics/screens/FullScreenLyricsScreen';
 import {LyricsDocument} from '@/features/lyrics/models/lyrics';
+import {DEFAULT_LYRICS_STYLE} from '@/core/constants/defaults';
 import {lyricsDocumentService} from '@/features/lyrics/services/lyricsDocumentService';
 import {updateWordTiming} from '@/features/lyrics/services/lyricsTimingService';
 import {
@@ -342,37 +352,41 @@ describe('StandBy Lyrics Panel 4-Mode Sync & Hierarchy Resolver', () => {
       }
     }
 
-    // 3. FullScreen selector exposes LINE | WORD | SYLLABLE | PHONEME synced with shared mode state
-    let selectorTree: renderer.ReactTestRenderer | null = null;
-    const onSelectMock = jest.fn(m => useSettingsStore.getState().updateSettings({lyricsDisplayMode: m}));
+    // 3. FullScreenLyricsScreen uses the EXACT SAME single text toggle & shared state (never 4 buttons!)
+    let fullScreenTree: renderer.ReactTestRenderer | null = null;
+    const mockNav = {goBack: jest.fn(), navigate: jest.fn()} as any;
+    const mockRoute = {key: 'FullScreenLyrics', name: 'FullScreenLyrics'} as any;
     try {
       act(() => {
-        selectorTree = renderer.create(
-          React.createElement(SyncLevelSelector, {
-            mode: useSettingsStore.getState().lyricsDisplayMode,
-            onChange: onSelectMock,
-          }),
+        fullScreenTree = renderer.create(
+          React.createElement(FullScreenLyricsScreen, {navigation: mockNav, route: mockRoute}),
         );
       });
-      const tabs = selectorTree!.root
-        .findAllByType(Pressable)
-        .filter(n => n.props.accessibilityRole === 'button');
-      expect(tabs.map(t => extractText(t.children))).toEqual([
-        'LINE',
-        'WORD',
-        'SYLLABLE',
-        'PHONEME',
-      ]);
-      act(() => tabs[2]!.props.onPress());
+      const fsModeToggle = () =>
+        fullScreenTree!.root
+          .findAllByType(Pressable)
+          .filter(n => n.props.accessibilityLabel === 'Lyrics synchronization mode');
+      expect(fsModeToggle()).toHaveLength(1);
+      // Starts in 'word' matching shared store state
+      expect(extractText(fsModeToggle()[0]!.children)).toBe('WORD');
+
+      // Tap once -> cycles WORD -> SYLLABLE, updates shared store state
+      act(() => fsModeToggle()[0]!.props.onPress());
       expect(useSettingsStore.getState().lyricsDisplayMode).toBe('syllable');
+      expect(extractText(fsModeToggle()[0]!.children)).toBe('SYLLABLE');
+
+      // Tap again -> cycles SYLLABLE -> PHONEME
+      act(() => fsModeToggle()[0]!.props.onPress());
+      expect(useSettingsStore.getState().lyricsDisplayMode).toBe('phoneme');
+      expect(extractText(fsModeToggle()[0]!.children)).toBe('PHONEME');
     } finally {
-      if (selectorTree) {
-        act(() => selectorTree!.unmount());
+      if (fullScreenTree) {
+        act(() => fullScreenTree!.unmount());
       }
     }
   });
 
-  it('builds unbroken word/syllable character specs, retains completed white brightness cumulatively in current line, and updates on backward seek', () => {
+  it('highlights complete words uniformly in WORD mode, retains cumulative brightness in SYLLABLE/PHONEME, and recalculates on backward seek', () => {
     const resolvedWord = resolveLyricsHierarchyForDisplay(sampleLineDoc, 'word').resolvedDoc!;
     const wordSpec = buildKaraokeLineSpec(resolvedWord.lines[0]!, 'word');
     expect(wordSpec.fullText).toBe('Under the moonlight');
@@ -406,21 +420,20 @@ describe('StandBy Lyrics Panel 4-Mode Sync & Hierarchy Resolver', () => {
       state: 'completed',
       progress: 1,
     });
-    // Still bright completed even 2000ms later while on same line!
     expect(computeSyllableHighlightFrame(range, 3400)).toEqual({
       state: 'completed',
       progress: 1,
     });
-    // Seeking backwards below range startMs un-highlights it cleanly!
+    // Seeking backwards below range startMs un-highlights cleanly!
     expect(computeSyllableHighlightFrame(range, 950)).toEqual({
       state: 'upcoming',
       progress: 0,
     });
 
-    // Verify cumulative bright white retention in KaraokeLineText for BOTH word and syllable modes with zero boxes
+    // Verify WORD mode lights COMPLETE active word at 1ms into word + keeps completed words #FFFFFF + zero View boxes
     let kTree: renderer.ReactTestRenderer | null = null;
     try {
-      // Position inside 2nd word ("the", ~2300ms) -> 1st word "Under" completed (#FFFFFF), 3rd word "moonlight" dimmed
+      // "the" spans 2029..2647ms; test right at 2035ms (beginning of "the") -> whole word "the" glows bright #FFFFFF!
       act(() => {
         kTree = renderer.create(
           React.createElement(KaraokeLineText, {
@@ -432,25 +445,217 @@ describe('StandBy Lyrics Panel 4-Mode Sync & Hierarchy Resolver', () => {
             lineSpacing: 1.24,
             textAlign: 'center',
             enableGlow: true,
-            basePositionMs: 2300,
+            basePositionMs: 2035,
             baseUpdatedAtMs: 0,
             isPlaying: false,
             playbackSpeed: 1,
-            fallbackPositionMs: 2300,
+            fallbackPositionMs: 2035,
           }),
         );
       });
       expect(kTree!.root.findAllByType('View' as any)).toHaveLength(0);
       const childSpans = kTree!.root.findAllByType('Text' as any).slice(1);
       const underSpan = childSpans.find(s => s.props.children === 'Under');
+      const theSpan = childSpans.find(s => s.props.children === 'the');
       const moonlightSpan = childSpans.find(s => s.props.children === 'moonlight');
       expect(underSpan?.props.style?.color).toBe('#FFFFFF');
+      expect(theSpan?.props.style?.color).toBe('#FFFFFF');
+      expect(theSpan?.props.style?.textShadowRadius).toBe(10);
       expect(moonlightSpan?.props.style?.color).toBe('rgba(255, 255, 255, 0.30)');
+
+      // Backward seek to 1100ms (inside "Under") -> "the" returns cleanly to dim grey!
+      act(() => {
+        kTree!.update(
+          React.createElement(KaraokeLineText, {
+            line: resolvedWord.lines[0]!,
+            granularity: 'word',
+            isActive: true,
+            isPast: false,
+            fontSize: 24,
+            lineSpacing: 1.24,
+            textAlign: 'center',
+            enableGlow: true,
+            basePositionMs: 1100,
+            baseUpdatedAtMs: 0,
+            isPlaying: false,
+            playbackSpeed: 1,
+            fallbackPositionMs: 1100,
+          }),
+        );
+      });
+      const backwardSpans = kTree!.root.findAllByType('Text' as any).slice(1);
+      expect(backwardSpans.find(s => s.props.children === 'Under')?.props.style?.color).toBe('#FFFFFF');
+      expect(backwardSpans.find(s => s.props.children === 'the')?.props.style?.color).toBe(
+        'rgba(255, 255, 255, 0.30)',
+      );
     } finally {
       if (kTree) {
         act(() => {
           kTree!.unmount();
         });
+      }
+    }
+
+    // Verify PHONEME mode cumulative bright white highlighting without borders/boxes/pills
+    const resolvedPhn = resolveLyricsHierarchyForDisplay(sampleLineDoc, 'phoneme').resolvedDoc!;
+    const catWord = resolvedPhn.lines[2]!.words![1]!; // "cat" (/k/ /æ/ /t/)
+    const catPhns = catWord.syllables![0]!.phonemes!;
+    const midSecondPhn = Math.round((catPhns[1]!.startTimeMs + catPhns[1]!.endTimeMs) / 2);
+
+    let phnTree: renderer.ReactTestRenderer | null = null;
+    try {
+      act(() => {
+        phnTree = renderer.create(
+          React.createElement(SyllableText, {
+            word: catWord,
+            isActiveLine: true,
+            isPastLine: false,
+            isActiveWord: true,
+            isCompletedWordInLine: false,
+            activeSyllableIndex: 0,
+            activePhonemeIndex: 1,
+            phonemeProgress: 0.5,
+            currentPositionMs: midSecondPhn,
+            isLightTheme: false,
+            fontSize: 22,
+            enableGlow: true,
+          }),
+        );
+      });
+      const views = phnTree!.root.findAllByType('View' as any);
+      // Only alignment slot wrapper, zero borderWidth or pill backgroundColor!
+      views.forEach(v => {
+        expect(v.props.style?.borderWidth).toBeUndefined();
+        expect(v.props.style?.backgroundColor).toBeUndefined();
+      });
+      const joinText = (node: any): string => {
+        const ch = node.children ?? node.props?.children;
+        if (typeof ch === 'string' || typeof ch === 'number') return String(ch);
+        if (Array.isArray(ch)) return ch.map((c: any) => (typeof c === 'string' || typeof c === 'number' ? String(c) : joinText(c))).join('');
+        return '';
+      };
+      const textLeaves = phnTree!.root
+        .findAllByType('Text' as any)
+        .filter(t => /^\/[^/]+\/$/.test(joinText(t)));
+      expect(textLeaves.map(t => joinText(t))).toEqual(['/k/', '/æ/', '/t/']);
+      // /k/ completed stays bright white; /æ/ active has glow; /t/ upcoming is dimmed
+      expect(textLeaves[0]!.props.style?.color).toBe('#FFFFFF');
+      expect(textLeaves[1]!.props.style?.color).toBe('#FFFFFF');
+      expect(textLeaves[1]!.props.style?.textShadowRadius).toBeGreaterThan(0);
+      expect(textLeaves[2]!.props.style?.color).toBe('rgba(255, 255, 255, 0.30)');
+    } finally {
+      if (phnTree) {
+        act(() => phnTree!.unmount());
+      }
+    }
+  });
+
+  it('vertically centers active parent line across LINE, WORD, SYLLABLE, and PHONEME modes without intra-line scroll jumps', () => {
+    const {ScrollView, View} = require('react-native');
+    const scrollSpy = jest
+      .spyOn(ScrollView.prototype, 'scrollTo')
+      .mockImplementation(() => {});
+
+    useLyricsStore.getState().setDocument(sampleLineDoc, 'syllable');
+    useLyricsStore.getState().updatePosition(1500, 'syllable');
+
+    let viewTree: renderer.ReactTestRenderer | null = null;
+    try {
+      act(() => {
+        viewTree = renderer.create(
+          React.createElement(SynchronizedLyricsView, {
+            document: useLyricsStore.getState().document,
+            syncState: useLyricsStore.getState().syncState,
+            styleSettings: DEFAULT_LYRICS_STYLE,
+            presentation: 'apple_music',
+            displayMode: 'syllable',
+          }),
+        );
+      });
+
+      const sv = viewTree!.root.findByType(ScrollView);
+      // Viewport height = 400dp -> half = 200dp
+      act(() => {
+        sv.props.onLayout({nativeEvent: {layout: {height: 400}}});
+      });
+
+      // Measure the 3 parent line containers (direct React <View> wrappers around KaraokeLineText)
+      const measuredViews = viewTree!.root.findAll(
+        n => n.type === View && typeof n.props.onLayout === 'function',
+      );
+      expect(measuredViews.length).toBe(3);
+
+      act(() => {
+        measuredViews[0]!.props.onLayout({nativeEvent: {layout: {y: 184, height: 36}}});
+        measuredViews[1]!.props.onLayout({nativeEvent: {layout: {y: 260, height: 40}}});
+        measuredViews[2]!.props.onLayout({nativeEvent: {layout: {y: 340, height: 60}}});
+      });
+
+      scrollSpy.mockClear();
+
+      // Advance within SAME line 0 (syllables/words inside line 0: 2100ms, 3200ms) -> ZERO scrollTo calls!
+      act(() => {
+        useLyricsStore.getState().updatePosition(2100, 'syllable');
+        viewTree!.update(
+          React.createElement(SynchronizedLyricsView, {
+            document: useLyricsStore.getState().document,
+            syncState: useLyricsStore.getState().syncState,
+            styleSettings: DEFAULT_LYRICS_STYLE,
+            presentation: 'apple_music',
+            displayMode: 'syllable',
+          }),
+        );
+        useLyricsStore.getState().updatePosition(3200, 'syllable');
+        viewTree!.update(
+          React.createElement(SynchronizedLyricsView, {
+            document: useLyricsStore.getState().document,
+            syncState: useLyricsStore.getState().syncState,
+            styleSettings: DEFAULT_LYRICS_STYLE,
+            presentation: 'apple_music',
+            displayMode: 'syllable',
+          }),
+        );
+      });
+      expect(scrollSpy).not.toHaveBeenCalled();
+
+      // Advance to line 1 (5000ms) -> scrolls smoothly to center line 1: (260 + 40/2) - 400/2 = 80
+      act(() => {
+        useLyricsStore.getState().updatePosition(5000, 'syllable');
+        viewTree!.update(
+          React.createElement(SynchronizedLyricsView, {
+            document: useLyricsStore.getState().document,
+            syncState: useLyricsStore.getState().syncState,
+            styleSettings: DEFAULT_LYRICS_STYLE,
+            presentation: 'apple_music',
+            displayMode: 'syllable',
+          }),
+        );
+      });
+      expect(scrollSpy).toHaveBeenCalledWith({y: 80, animated: true});
+
+      // Switch mode from SYLLABLE -> WORD -> parent line 1 STILL stays centered at y = 80!
+      scrollSpy.mockClear();
+      act(() => {
+        useLyricsStore.getState().recomputeForMode('word');
+        viewTree!.update(
+          React.createElement(SynchronizedLyricsView, {
+            document: useLyricsStore.getState().document,
+            syncState: useLyricsStore.getState().syncState,
+            styleSettings: DEFAULT_LYRICS_STYLE,
+            presentation: 'apple_music',
+            displayMode: 'word',
+          }),
+        );
+      });
+      // RequestAnimationFrame flush if scheduled
+      expect(
+        scrollSpy.mock.calls.length === 0 ||
+          scrollSpy.mock.calls.some(([arg]: any[]) => arg?.y === 80),
+      ).toBe(true);
+    } finally {
+      scrollSpy.mockRestore();
+      if (viewTree) {
+        act(() => viewTree!.unmount());
       }
     }
   });

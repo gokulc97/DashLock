@@ -29,6 +29,7 @@ class KaraokeLineView(context: Context) : View(context) {
     private var fontFamilyName: String? = null
     private var lineSpacingMult: Float = 1.24f
     private var textAlignName: String? = "center"
+    private var highlightMode: String = "syllable"
 
     private var isActiveLine: Boolean = false
     private var isPastLine: Boolean = false
@@ -126,6 +127,14 @@ class KaraokeLineView(context: Context) : View(context) {
         if (align != textAlignName) {
             textAlignName = align
             layoutDirty = true
+            invalidate()
+        }
+    }
+
+    fun setHighlightMode(mode: String?) {
+        val normalized = if (mode == "word") "word" else "syllable"
+        if (normalized != highlightMode) {
+            highlightMode = normalized
             invalidate()
         }
     }
@@ -297,8 +306,14 @@ class KaraokeLineView(context: Context) : View(context) {
                 // Completed syllables/words in current active line NEVER dim back down — stay bright white
                 addStop((sp.xStart - rowLeft) / rowSpan, activeColor)
                 addStop((sp.xEnd - rowLeft) / rowSpan, activeColor)
+            } else if (highlightMode == "word") {
+                // WORD mode: illuminate & glow the COMPLETE active word uniformly as one unit (zero intra-word sweep)
+                addStop((sp.xStart - rowLeft) / rowSpan, activeColor)
+                addStop((sp.xEnd - rowLeft) / rowSpan, activeColor)
+                glowClipLeft = min(glowClipLeft, sp.xStart)
+                glowClipRight = max(glowClipRight, sp.xEnd)
             } else {
-                // Smooth liquid progress sweep 0% -> 100% across [xStart, xEnd]
+                // SYLLABLE mode: smooth progressive liquid sweep 0% -> 100% across [xStart, xEnd]
                 val dur = (sp.endMs - sp.startMs).coerceAtLeast(1.0)
                 val progress = ((livePosMs - sp.startMs) / dur).coerceIn(0.0, 1.0).toFloat()
                 val mappedSweepX = (sp.xStart - localFeather) + (segW + 2f * localFeather) * progress
@@ -327,14 +342,22 @@ class KaraokeLineView(context: Context) : View(context) {
                 }
             }
 
-            // Preserve clean bright/dim transition across spaces between segments
+            // Sharp cumulative transition across spaces between complete word/syllable units
             if (i < visualSpans.size - 1) {
                 val nextSp = visualSpans[i + 1]
                 val nextStartX = max(sp.xEnd, nextSp.xStart)
                 if (nextStartX > sp.xEnd + 0.5f) {
-                    val gapMid = (sp.xEnd + nextStartX) * 0.5f
-                    val rightColor = evalCumulativeColor(nextSp.startMs, livePosMs)
-                    addStop((gapMid - rowLeft) / rowSpan, rightColor)
+                    val leftIsLit = livePosMs >= sp.startMs
+                    val rightIsLit = livePosMs >= nextSp.startMs
+                    if (leftIsLit && !rightIsLit) {
+                        val gapMid = (sp.xEnd + nextStartX) * 0.5f
+                        addStop(((gapMid - 0.5f) - rowLeft) / rowSpan, activeColor)
+                        addStop(((gapMid + 0.5f) - rowLeft) / rowSpan, upcomingColor)
+                    } else {
+                        val gapMid = (sp.xEnd + nextStartX) * 0.5f
+                        val rightColor = evalCumulativeColor(nextSp.startMs, livePosMs)
+                        addStop((gapMid - rowLeft) / rowSpan, rightColor)
+                    }
                 }
             }
         }

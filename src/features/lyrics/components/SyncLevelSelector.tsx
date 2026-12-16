@@ -1,77 +1,72 @@
 import React from 'react';
-import {Pressable, StyleSheet, Text, View} from 'react-native';
+import {Pressable, StyleSheet, Text} from 'react-native';
 import {useTheme} from '@/core/theme/ThemeContext';
 import {LyricsDisplayMode} from '@/core/types';
-import {SYNC_MODE_CYCLE} from '../synchronization/lyricsModeController';
+import {
+  cycleNextSyncMode,
+  switchLyricsDisplayMode,
+} from '../synchronization/lyricsModeController';
 
 interface SyncLevelSelectorProps {
   mode: LyricsDisplayMode;
-  onChange: (mode: LyricsDisplayMode) => void;
+  compact?: boolean;
+  onChange?: (nextMode: LyricsDisplayMode) => void;
 }
 
 /**
- * Refined typography-forward mode selector for Full Lyrics screen.
- * Syncs with Dashboard via shared persisted `lyricsDisplayMode` setting.
+ * Shared single text-style synchronization mode toggle for BOTH
+ * Dashboard LyricsWidget and FullScreenLyricsScreen.
+ * Shows only the currently selected mode and cycles:
+ * LINE -> WORD -> SYLLABLE -> PHONEME -> LINE
  */
 export const SyncLevelSelector: React.FC<SyncLevelSelectorProps> = ({
   mode,
+  compact = false,
   onChange,
 }) => {
   const theme = useTheme();
 
+  const handlePress = () => {
+    const next = cycleNextSyncMode(mode);
+    if (onChange) {
+      onChange(next);
+    } else {
+      switchLyricsDisplayMode(next);
+    }
+  };
+
   return (
-    <View style={styles.row}>
-      {SYNC_MODE_CYCLE.map(item => {
-        const active = mode === item;
-        return (
-          <Pressable
-            key={item}
-            accessibilityRole="button"
-            accessibilityState={{selected: active}}
-            hitSlop={8}
-            onPress={() => onChange(item)}
-            style={styles.tab}>
-            <Text
-              style={[
-                styles.label,
-                {color: active ? theme.accent : theme.textMuted},
-              ]}>
-              {item.toUpperCase()}
-            </Text>
-            <View
-              style={[
-                styles.indicator,
-                {backgroundColor: active ? theme.accent : 'transparent'},
-              ]}
-            />
-          </Pressable>
-        );
-      })}
-    </View>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Lyrics synchronization mode"
+      accessibilityValue={{text: mode.toUpperCase()}}
+      hitSlop={10}
+      onPress={handlePress}
+      style={styles.toggle}>
+      <Text
+        style={[
+          compact ? styles.textCompact : styles.textRegular,
+          {color: theme.accent},
+        ]}>
+        {mode.toUpperCase()}
+      </Text>
+    </Pressable>
   );
 };
 
 const styles = StyleSheet.create({
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 20,
-  },
-  tab: {
-    alignItems: 'center',
-    paddingVertical: 4,
+  toggle: {
+    paddingVertical: 3,
     paddingHorizontal: 2,
   },
-  label: {
-    fontSize: 11.5,
+  textCompact: {
+    fontSize: 11,
     fontWeight: '800',
-    letterSpacing: 1,
+    letterSpacing: 1.1,
   },
-  indicator: {
-    marginTop: 4,
-    width: 18,
-    height: 2,
-    borderRadius: 1,
+  textRegular: {
+    fontSize: 12,
+    fontWeight: '800',
+    letterSpacing: 1.2,
   },
 });

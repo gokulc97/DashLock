@@ -4,11 +4,8 @@ import {useLyricsStore} from '@/app/store/useLyricsStore';
 import {useSettingsStore} from '@/app/store/useSettingsStore';
 import {useTheme} from '@/core/theme/ThemeContext';
 import {radii, spacing} from '@/core/theme/tokens';
+import {SyncLevelSelector} from '@/features/lyrics/components/SyncLevelSelector';
 import {SynchronizedLyricsView} from '@/features/lyrics/components/SynchronizedLyricsView';
-import {
-  cycleNextSyncMode,
-  switchLyricsDisplayMode,
-} from '@/features/lyrics/synchronization/lyricsModeController';
 
 interface LyricsWidgetProps {
   onOpenFullScreen?: () => void;
@@ -26,10 +23,6 @@ export const LyricsWidget: React.FC<LyricsWidgetProps> = ({onOpenFullScreen}) =>
 
   const hasVisibleLyrics = Boolean(document && document.lines.length > 0 && !error && !isLoading);
 
-  const handleCycleMode = () => {
-    switchLyricsDisplayMode(cycleNextSyncMode(displayMode));
-  };
-
   return (
     <View
       style={[
@@ -41,21 +34,7 @@ export const LyricsWidget: React.FC<LyricsWidgetProps> = ({onOpenFullScreen}) =>
         },
       ]}>
       <View style={styles.header}>
-        {hasVisibleLyrics ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Lyrics synchronization mode"
-            accessibilityValue={{text: displayMode.toUpperCase()}}
-            hitSlop={10}
-            onPress={handleCycleMode}
-            style={styles.modeToggle}>
-            <Text style={[styles.modeText, {color: theme.accent}]}>
-              {displayMode.toUpperCase()}
-            </Text>
-          </Pressable>
-        ) : (
-          <View />
-        )}
+        {hasVisibleLyrics ? <SyncLevelSelector mode={displayMode} compact /> : <View />}
 
         {onOpenFullScreen ? (
           <Pressable
@@ -98,15 +77,6 @@ const styles = StyleSheet.create({
     paddingTop: 4,
     paddingBottom: 4,
     minHeight: 28,
-  },
-  modeToggle: {
-    paddingVertical: 3,
-    paddingRight: 8,
-  },
-  modeText: {
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 1.1,
   },
   expandBtn: {
     paddingVertical: 2,

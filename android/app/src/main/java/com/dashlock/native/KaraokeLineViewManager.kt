@@ -67,6 +67,11 @@ class KaraokeLineViewManager : BaseViewManager<KaraokeLineView, KaraokeLineShado
         view.setTextAlignName(textAlign)
     }
 
+    @ReactProp(name = "highlightMode")
+    fun setHighlightMode(view: KaraokeLineView, mode: String?) {
+        view.setHighlightMode(mode)
+    }
+
     @ReactProp(name = "lineFlags")
     fun setLineFlags(view: KaraokeLineView, arr: ReadableArray?) {
         // [isActiveLine, isPastLine]
