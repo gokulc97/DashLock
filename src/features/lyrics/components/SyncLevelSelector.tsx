@@ -1,124 +1,77 @@
 import React from 'react';
-import {Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
+import {Pressable, StyleSheet, Text, View} from 'react-native';
 import {useTheme} from '@/core/theme/ThemeContext';
 import {LyricsDisplayMode} from '@/core/types';
+import {SYNC_MODE_CYCLE} from '../synchronization/lyricsModeController';
 
 interface SyncLevelSelectorProps {
   mode: LyricsDisplayMode;
   onChange: (mode: LyricsDisplayMode) => void;
-  isEstimated?: boolean;
-  compact?: boolean;
 }
 
-const MODES: Array<{id: LyricsDisplayMode; label: string}> = [
-  {id: 'line', label: 'LINE'},
-  {id: 'word', label: 'WORD'},
-  {id: 'syllable', label: 'SYLLABLE'},
-  {id: 'phoneme', label: 'PHONEME'},
-];
-
+/**
+ * Refined typography-forward mode selector for Full Lyrics screen.
+ * Syncs with Dashboard via shared persisted `lyricsDisplayMode` setting.
+ */
 export const SyncLevelSelector: React.FC<SyncLevelSelectorProps> = ({
   mode,
   onChange,
-  isEstimated = false,
-  compact = false,
 }) => {
   const theme = useTheme();
 
   return (
-    <View style={styles.wrapper}>
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        style={styles.scroll}
-        contentContainerStyle={[
-          styles.track,
-          {
-            backgroundColor: theme.surfaceElevated,
-            borderColor: theme.cardBorder,
-          },
-        ]}>
-        {MODES.map(item => {
-          const active = mode === item.id;
-          return (
-            <Pressable
-              key={item.id}
-              accessibilityRole="button"
-              accessibilityState={{selected: active}}
-              onPress={() => onChange(item.id)}
+    <View style={styles.row}>
+      {SYNC_MODE_CYCLE.map(item => {
+        const active = mode === item;
+        return (
+          <Pressable
+            key={item}
+            accessibilityRole="button"
+            accessibilityState={{selected: active}}
+            hitSlop={8}
+            onPress={() => onChange(item)}
+            style={styles.tab}>
+            <Text
               style={[
-                compact ? styles.segmentCompact : styles.segment,
-                active && {backgroundColor: theme.accent},
+                styles.label,
+                {color: active ? theme.accent : theme.textMuted},
               ]}>
-              <Text
-                style={[
-                  compact ? styles.labelCompact : styles.label,
-                  {color: active ? '#FFFFFF' : theme.textSecondary},
-                ]}>
-                {item.label}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </ScrollView>
-
-      {isEstimated && mode !== 'line' ? (
-        <View style={[styles.estBadge, {borderColor: theme.cardBorder}]}>
-          <Text style={[styles.estText, {color: theme.textMuted}]}>EST</Text>
-        </View>
-      ) : null}
+              {item.toUpperCase()}
+            </Text>
+            <View
+              style={[
+                styles.indicator,
+                {backgroundColor: active ? theme.accent : 'transparent'},
+              ]}
+            />
+          </Pressable>
+        );
+      })}
     </View>
   );
 };
 
 const styles = StyleSheet.create({
-  wrapper: {
+  row: {
     flexDirection: 'row',
     alignItems: 'center',
-    flexShrink: 1,
-    gap: 5,
+    justifyContent: 'center',
+    gap: 20,
   },
-  scroll: {
-    flexGrow: 0,
-    flexShrink: 1,
-  },
-  track: {
-    flexDirection: 'row',
+  tab: {
     alignItems: 'center',
-    borderRadius: 99,
-    borderWidth: 1,
-    padding: 2,
-    gap: 2,
-  },
-  segmentCompact: {
-    paddingHorizontal: 7,
     paddingVertical: 4,
-    borderRadius: 99,
-  },
-  segment: {
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 99,
-  },
-  labelCompact: {
-    fontSize: 9.5,
-    fontWeight: '800',
-    letterSpacing: 0.4,
+    paddingHorizontal: 2,
   },
   label: {
-    fontSize: 11,
+    fontSize: 11.5,
     fontWeight: '800',
-    letterSpacing: 0.5,
+    letterSpacing: 1,
   },
-  estBadge: {
-    borderWidth: 1,
-    borderRadius: 6,
-    paddingHorizontal: 5,
-    paddingVertical: 2,
-  },
-  estText: {
-    fontSize: 8.5,
-    fontWeight: '800',
-    letterSpacing: 0.5,
+  indicator: {
+    marginTop: 4,
+    width: 18,
+    height: 2,
+    borderRadius: 1,
   },
 });

@@ -1,6 +1,8 @@
 import {LyricLine} from '../models/lyrics';
 
-export interface SyllableRangeSpec {
+export type KaraokeGranularity = 'word' | 'syllable';
+
+export interface KaraokeRangeSpec {
   id: string;
   text: string;
   startChar: number;
@@ -12,24 +14,23 @@ export interface SyllableRangeSpec {
 
 export interface KaraokeLineSpec {
   fullText: string;
-  ranges: SyllableRangeSpec[];
+  ranges: KaraokeRangeSpec[];
 }
 
-export interface SyllableHighlightFrame {
+export interface SegmentHighlightFrame {
   state: 'active' | 'completed' | 'upcoming';
-  /** Progress 0..1 across the active syllable (or 1 when completed, 0 when upcoming). */
+  /** Progress 0..1 across the active segment (1 when completed, 0 when upcoming). */
   progress: number;
-  /** Soft fade 1 -> 0 over 380ms after a syllable completes so transitions never snap abruptly. */
-  completedWarmth: number;
 }
-
-const COMPLETED_FADE_MS = 380;
 
 /**
  * Reconstructs natural unbroken line text (zero hyphens, punctuation & spaces intact)
- * and maps every syllable to its exact character offset slice inside `fullText`.
+ * and maps every word or syllable segment to its exact character offset slice inside `fullText`.
  */
-export function buildKaraokeLineSpec(line: LyricLine): KaraokeLineSpec {
+export function buildKaraokeLineSpec(
+  line: LyricLine,
+  granularity: KaraokeGranularity = 'syllable',
+): KaraokeLineSpec {
   if (!line.words || line.words.length === 0) {
     return {
       fullText: line.text,
@@ -38,7 +39,7 @@ export function buildKaraokeLineSpec(line: LyricLine): KaraokeLineSpec {
   }
 
   let fullText = '';
-  const ranges: SyllableRangeSpec[] = [];
+  const ranges: KaraokeRangeSpec[] = [];
   const lineKey = line.id ?? `l_${line.index}`;
 
   line.words.forEach((word, wIdx) => {
@@ -46,7 +47,7 @@ export function buildKaraokeLineSpec(line: LyricLine): KaraokeLineSpec {
       fullText += ' ';
     }
 
-    if (word.syllables && word.syllables.length > 0) {
+    if (granularity === 'syllable' && word.syllables && word.syllables.length > 0) {
       word.syllables.forEach((syl, sIdx) => {
         const startChar = fullText.length;
         fullText += syl.text;
@@ -81,22 +82,23 @@ export function buildKaraokeLineSpec(line: LyricLine): KaraokeLineSpec {
   return {fullText, ranges};
 }
 
+/**
+ * Pure timestamp evaluation supporting cumulative intra-line brightness,
+ * active 0..1 sweep progress, and exact recalculation on forward/backward seek.
+ */
 export function computeSyllableHighlightFrame(
-  range: Pick<SyllableRangeSpec, 'startMs' | 'endMs'>,
+  range: Pick<KaraokeRangeSpec, 'startMs' | 'endMs'>,
   positionMs: number,
-): SyllableHighlightFrame {
+): SegmentHighlightFrame {
   if (positionMs < range.startMs) {
-    return {state: 'upcoming', progress: 0, completedWarmth: 0};
+    return {state: 'upcoming', progress: 0};
   }
 
   if (positionMs >= range.endMs) {
-    const elapsed = positionMs - range.endMs;
-    const rawWarmth = Math.max(0, 1 - elapsed / COMPLETED_FADE_MS);
-    const completedWarmth = rawWarmth * rawWarmth * (3 - 2 * rawWarmth);
-    return {state: 'completed', progress: 1, completedWarmth};
+    return {state: 'completed', progress: 1};
   }
 
   const dur = Math.max(1, range.endMs - range.startMs);
   const progress = Math.max(0, Math.min(1, (positionMs - range.startMs) / dur));
-  return {state: 'active', progress, completedWarmth: 1};
+  return {state: 'active', progress};
 }

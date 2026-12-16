@@ -19,6 +19,7 @@ import {useSettingsStore} from '@/app/store/useSettingsStore';
 import {fromCanonicalToLyricsDocument} from '@/features/lyrics/canonical/lyricsJsonParser';
 import {LyricsWidget} from '@/features/dashboard/widgets/LyricsWidget';
 import {KaraokeLineText} from '@/features/lyrics/components/KaraokeLineText';
+import {SyncLevelSelector} from '@/features/lyrics/components/SyncLevelSelector';
 import {LyricsDocument} from '@/features/lyrics/models/lyrics';
 import {lyricsDocumentService} from '@/features/lyrics/services/lyricsDocumentService';
 import {updateWordTiming} from '@/features/lyrics/services/lyricsTimingService';
@@ -231,8 +232,37 @@ describe('StandBy Lyrics Panel 4-Mode Sync & Hierarchy Resolver', () => {
     expect(legacy.lines[0]?.words?.[0]?.syllables?.[0]?.phonemes?.[0]?.ipa).toBe('k');
   });
 
-  it('renders [LINE][WORD][SYLLABLE][PHONEME] toggle with WORD default and switches live widget rendering across all 4 modes', () => {
+  it('renders single cycling text mode control + arrow-only expand on Dashboard, hides control when lyrics missing, and syncs all 4 modes cleanly', () => {
     const expandMock = jest.fn();
+
+    // Helper to collect concatenated rendered text strings (including nested <Text> spans)
+    const extractText = (item: any): string => {
+      if (typeof item === 'string' || typeof item === 'number') return String(item);
+      if (Array.isArray(item)) return item.map(extractText).join('');
+      if (item && item.children) return extractText(item.children);
+      return '';
+    };
+
+    // 1. When lyrics are unavailable, Dashboard hides the mode toggle completely
+    useLyricsStore.getState().clear();
+    let emptyTree: renderer.ReactTestRenderer | null = null;
+    try {
+      act(() => {
+        emptyTree = renderer.create(
+          React.createElement(LyricsWidget, {onOpenFullScreen: expandMock}),
+        );
+      });
+      const modeBtnWhenEmpty = emptyTree!.root
+        .findAllByType(Pressable)
+        .find(n => n.props.accessibilityLabel === 'Lyrics synchronization mode');
+      expect(modeBtnWhenEmpty).toBeUndefined();
+    } finally {
+      if (emptyTree) {
+        act(() => emptyTree!.unmount());
+      }
+    }
+
+    // 2. With lyrics visible, Dashboard renders ONE single text toggle starting at WORD + arrow-only expand
     useLyricsStore.getState().setDocument(sampleLineDoc, 'word');
     useLyricsStore.getState().updatePosition(3000, 'word');
 
@@ -242,74 +272,68 @@ describe('StandBy Lyrics Panel 4-Mode Sync & Hierarchy Resolver', () => {
         tree = renderer.create(React.createElement(LyricsWidget, {onOpenFullScreen: expandMock}));
       });
 
-      const buttons = tree!.root
-        .findAllByType(Pressable)
-        .filter(n => n.props.accessibilityRole === 'button');
-      const labels = buttons.map(b => b.findAllByType('Text' as any)[0]?.props.children);
-      expect(labels).toEqual(['LINE', 'WORD', 'SYLLABLE', 'PHONEME']);
+      const modeToggle = () =>
+        tree!.root
+          .findAllByType(Pressable)
+          .filter(n => n.props.accessibilityLabel === 'Lyrics synchronization mode');
 
-      // WORD is selected by default
-      expect(buttons[1]!.props.accessibilityState).toEqual({selected: true});
-      expect(buttons[0]!.props.accessibilityState).toEqual({selected: false});
+      // Exactly ONE mode control on Dashboard (never 4 buttons)
+      expect(modeToggle()).toHaveLength(1);
+      expect(extractText(modeToggle()[0]!.children)).toBe('WORD');
 
-      // Verify Expand button works
+      // Expand text is removed; only arrow icon remains and navigates cleanly
+      const allTexts = () =>
+        tree!.root.findAllByType('Text' as any).map(node => extractText(node.children));
+      expect(allTexts().some(t => t.includes('Expand'))).toBe(false);
+      expect(allTexts()).toContain('↗');
+
       const expandPressable = tree!.root
         .findAllByType(Pressable)
-        .find(p => p.findAllByType('Text' as any).some(t => t.props.children === 'Expand ↗'));
+        .find(p => p.props.accessibilityLabel === 'Open Full Lyrics');
       expect(expandPressable).toBeTruthy();
       act(() => {
         expandPressable!.props.onPress();
       });
       expect(expandMock).toHaveBeenCalledTimes(1);
 
-      // Helper to collect concatenated rendered text strings (including nested <Text> spans)
-      const extractText = (item: any): string => {
-        if (typeof item === 'string' || typeof item === 'number') return String(item);
-        if (Array.isArray(item)) return item.map(extractText).join('');
-        if (item && item.children) return extractText(item.children);
-        return '';
-      };
-      const getTextValues = () =>
-        tree!.root
-          .findAllByType('Text' as any)
-          .map(node => extractText(node.children));
+      // WORD mode renders natural typography (zero Views/boxes around words)
+      expect(allTexts()).toContain('Under the moonlight');
+      expect(allTexts()).toContain('One love, two mouths');
 
-      // WORD mode renders individual word tokens ("Under", "the", "moonlight"), NOT merged full line string
-      const wordTexts = getTextValues();
-      expect(wordTexts).toContain('Under');
-      expect(wordTexts).toContain('moonlight');
-      expect(wordTexts).toContain('love,');
-      expect(wordTexts).not.toContain('Under the moonlight');
-
-      // Switch to SYLLABLE -> joins syllables into natural unbroken words with ZERO hyphens or boxes
+      // Cycle: WORD -> SYLLABLE
       act(() => {
-        buttons[2]!.props.onPress();
+        modeToggle()[0]!.props.onPress();
       });
       expect(useSettingsStore.getState().lyricsDisplayMode).toBe('syllable');
-      const sylTexts = getTextValues();
-      expect(sylTexts).not.toContain('-');
-      expect(sylTexts.some(t => t.includes('Beau') || t.includes('beau'))).toBe(true);
-      expect(sylTexts.some(t => t.includes('Under the moonlight'))).toBe(true);
+      expect(extractText(modeToggle()[0]!.children)).toBe('SYLLABLE');
+      expect(allTexts()).not.toContain('-');
+      expect(allTexts()).toContain('Beautiful cat');
 
-      // Switch to PHONEME -> renders IPA phoneme tokens for active lines, advancing playback highlights /k/ /æ/ /t/ in "cat"
+      // Cycle: SYLLABLE -> PHONEME (borderless IPA typography, /k/ /æ/ /t/ in "cat")
       act(() => {
-        buttons[3]!.props.onPress();
+        modeToggle()[0]!.props.onPress();
         useLyricsStore.getState().updatePosition(10000, 'phoneme');
       });
       expect(useSettingsStore.getState().lyricsDisplayMode).toBe('phoneme');
-      const phnTexts = getTextValues();
-      expect(phnTexts).toContain('/k/');
-      expect(phnTexts).toContain('/æ/');
-      expect(phnTexts).toContain('/t/');
+      expect(extractText(modeToggle()[0]!.children)).toBe('PHONEME');
+      expect(allTexts()).toContain('/k/');
+      expect(allTexts()).toContain('/æ/');
+      expect(allTexts()).toContain('/t/');
 
-      // Switch to LINE -> renders complete line string at current playback position
+      // Cycle: PHONEME -> LINE
       act(() => {
-        buttons[0]!.props.onPress();
+        modeToggle()[0]!.props.onPress();
       });
       expect(useSettingsStore.getState().lyricsDisplayMode).toBe('line');
-      const lineTexts = getTextValues();
-      expect(lineTexts).toContain('One love, two mouths');
-      expect(lineTexts).toContain('Beautiful cat');
+      expect(extractText(modeToggle()[0]!.children)).toBe('LINE');
+      expect(allTexts()).toContain('One love, two mouths');
+
+      // Cycle: LINE -> WORD
+      act(() => {
+        modeToggle()[0]!.props.onPress();
+      });
+      expect(useSettingsStore.getState().lyricsDisplayMode).toBe('word');
+      expect(extractText(modeToggle()[0]!.children)).toBe('WORD');
     } finally {
       if (tree) {
         act(() => {
@@ -317,76 +341,111 @@ describe('StandBy Lyrics Panel 4-Mode Sync & Hierarchy Resolver', () => {
         });
       }
     }
+
+    // 3. FullScreen selector exposes LINE | WORD | SYLLABLE | PHONEME synced with shared mode state
+    let selectorTree: renderer.ReactTestRenderer | null = null;
+    const onSelectMock = jest.fn(m => useSettingsStore.getState().updateSettings({lyricsDisplayMode: m}));
+    try {
+      act(() => {
+        selectorTree = renderer.create(
+          React.createElement(SyncLevelSelector, {
+            mode: useSettingsStore.getState().lyricsDisplayMode,
+            onChange: onSelectMock,
+          }),
+        );
+      });
+      const tabs = selectorTree!.root
+        .findAllByType(Pressable)
+        .filter(n => n.props.accessibilityRole === 'button');
+      expect(tabs.map(t => extractText(t.children))).toEqual([
+        'LINE',
+        'WORD',
+        'SYLLABLE',
+        'PHONEME',
+      ]);
+      act(() => tabs[2]!.props.onPress());
+      expect(useSettingsStore.getState().lyricsDisplayMode).toBe('syllable');
+    } finally {
+      if (selectorTree) {
+        act(() => selectorTree!.unmount());
+      }
+    }
   });
 
-  it('builds unbroken character-range specs and computes 0%..100% syllable sweep + completed warmth cleanly', () => {
+  it('builds unbroken word/syllable character specs, retains completed white brightness cumulatively in current line, and updates on backward seek', () => {
+    const resolvedWord = resolveLyricsHierarchyForDisplay(sampleLineDoc, 'word').resolvedDoc!;
+    const wordSpec = buildKaraokeLineSpec(resolvedWord.lines[0]!, 'word');
+    expect(wordSpec.fullText).toBe('Under the moonlight');
+    expect(wordSpec.ranges.map(r => r.text)).toEqual(['Under', 'the', 'moonlight']);
+    for (const r of wordSpec.ranges) {
+      expect(wordSpec.fullText.slice(r.startChar, r.endChar)).toBe(r.text);
+    }
+
     const resolved = resolveLyricsHierarchyForDisplay(sampleLineDoc, 'syllable').resolvedDoc!;
-    const spec = buildKaraokeLineSpec(resolved.lines[2]!); // "Beautiful cat"
+    const spec = buildKaraokeLineSpec(resolved.lines[2]!, 'syllable'); // "Beautiful cat"
 
     expect(spec.fullText).toBe('Beautiful cat');
     expect(spec.fullText).not.toContain('-');
     expect(spec.ranges.length).toBeGreaterThanOrEqual(3);
 
-    // Every internal syllable range must slice exact characters inside uninterrupted fullText
     for (const r of spec.ranges) {
       expect(spec.fullText.slice(r.startChar, r.endChar)).toBe(r.text);
       expect(r.endMs).toBeGreaterThanOrEqual(r.startMs);
     }
 
-    // Verify 0% -> 25% -> 50% -> 75% -> 100% progress + smooth post-completion fade
+    // Verify 0% -> 25% -> 50% -> 75% -> 100% progress + persistent completed state (never dims back!)
     const range = {startMs: 1000, endMs: 1400};
     expect(computeSyllableHighlightFrame(range, 900)).toEqual({
       state: 'upcoming',
-      progress: 0,
-      completedWarmth: 0,
-    });
-    expect(computeSyllableHighlightFrame(range, 1000)).toMatchObject({
-      state: 'active',
       progress: 0,
     });
     expect(computeSyllableHighlightFrame(range, 1100).progress).toBeCloseTo(0.25, 2);
     expect(computeSyllableHighlightFrame(range, 1200).progress).toBeCloseTo(0.5, 2);
     expect(computeSyllableHighlightFrame(range, 1300).progress).toBeCloseTo(0.75, 2);
-    const doneNow = computeSyllableHighlightFrame(range, 1400);
-    expect(doneNow.state).toBe('completed');
-    expect(doneNow.completedWarmth).toBeCloseTo(1, 2);
-    const fadedLater = computeSyllableHighlightFrame(range, 1900);
-    expect(fadedLater.state).toBe('completed');
-    expect(fadedLater.completedWarmth).toBe(0);
+    expect(computeSyllableHighlightFrame(range, 1400)).toEqual({
+      state: 'completed',
+      progress: 1,
+    });
+    // Still bright completed even 2000ms later while on same line!
+    expect(computeSyllableHighlightFrame(range, 3400)).toEqual({
+      state: 'completed',
+      progress: 1,
+    });
+    // Seeking backwards below range startMs un-highlights it cleanly!
+    expect(computeSyllableHighlightFrame(range, 950)).toEqual({
+      state: 'upcoming',
+      progress: 0,
+    });
 
-    // Verify KaraokeLineText renders single unbroken natural line without hyphens or boxes
+    // Verify cumulative bright white retention in KaraokeLineText for BOTH word and syllable modes with zero boxes
     let kTree: renderer.ReactTestRenderer | null = null;
     try {
+      // Position inside 2nd word ("the", ~2300ms) -> 1st word "Under" completed (#FFFFFF), 3rd word "moonlight" dimmed
       act(() => {
         kTree = renderer.create(
           React.createElement(KaraokeLineText, {
-            line: resolved.lines[2]!,
+            line: resolvedWord.lines[0]!,
+            granularity: 'word',
             isActive: true,
             isPast: false,
             fontSize: 24,
             lineSpacing: 1.24,
             textAlign: 'center',
             enableGlow: true,
-            basePositionMs: 9000,
+            basePositionMs: 2300,
             baseUpdatedAtMs: 0,
             isPlaying: false,
             playbackSpeed: 1,
-            fallbackPositionMs: 9000,
+            fallbackPositionMs: 2300,
           }),
         );
       });
-      const rootTexts = kTree!.root.findAllByType('Text' as any);
-      // Outer Text parent concatenates spans into exact unbroken "Beautiful cat"
-      const outer = rootTexts[0]!;
-      const joined = kTree!.root
-        .findAllByType('Text' as any)
-        .slice(1)
-        .map(t => (Array.isArray(t.props.children) ? t.props.children.join('') : String(t.props.children ?? '')))
-        .join('');
-      expect(joined).toBe('Beautiful cat');
-      expect(joined).not.toContain('-');
-      expect(outer.props.style).toBeTruthy();
-      expect(kTree!.root.findAllByType('View' as any)).toHaveLength(0); // Zero View boxes around syllables!
+      expect(kTree!.root.findAllByType('View' as any)).toHaveLength(0);
+      const childSpans = kTree!.root.findAllByType('Text' as any).slice(1);
+      const underSpan = childSpans.find(s => s.props.children === 'Under');
+      const moonlightSpan = childSpans.find(s => s.props.children === 'moonlight');
+      expect(underSpan?.props.style?.color).toBe('#FFFFFF');
+      expect(moonlightSpan?.props.style?.color).toBe('rgba(255, 255, 255, 0.30)');
     } finally {
       if (kTree) {
         act(() => {

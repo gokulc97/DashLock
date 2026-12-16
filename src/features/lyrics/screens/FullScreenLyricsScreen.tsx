@@ -1,4 +1,4 @@
-import React, {useMemo} from 'react';
+import React from 'react';
 import {Pressable, StyleSheet, Text, View} from 'react-native';
 import {NativeStackScreenProps} from '@react-navigation/native-stack';
 import {RootStackParamList} from '@/app/navigation/types';
@@ -7,11 +7,11 @@ import {useMusicStore} from '@/app/store/useMusicStore';
 import {useSettingsStore} from '@/app/store/useSettingsStore';
 import {useTheme} from '@/core/theme/ThemeContext';
 import {spacing} from '@/core/theme/tokens';
-import {LyricsDisplayMode, LyricsPresentationStyle} from '@/core/types';
+import {LyricsPresentationStyle} from '@/core/types';
 import {MusicVisualEffectsLayer} from '@/features/standby/components/MusicVisualEffectsLayer';
 import {SyncLevelSelector} from '../components/SyncLevelSelector';
 import {SynchronizedLyricsView} from '../components/SynchronizedLyricsView';
-import {resolveLyricsHierarchyForDisplay} from '../synchronization/lyricsHierarchyResolver';
+import {switchLyricsDisplayMode} from '../synchronization/lyricsModeController';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'FullScreenLyrics'>;
 
@@ -34,16 +34,6 @@ export const FullScreenLyricsScreen: React.FC<Props> = ({navigation}) => {
   const presentation = useSettingsStore(s => s.lyricsPresentation);
   const displayMode = useSettingsStore(s => s.lyricsDisplayMode);
   const updateSettings = useSettingsStore(s => s.updateSettings);
-
-  const resolved = useMemo(
-    () => resolveLyricsHierarchyForDisplay(document, displayMode),
-    [document, displayMode],
-  );
-
-  const handleModeChange = (nextMode: LyricsDisplayMode) => {
-    updateSettings({lyricsDisplayMode: nextMode});
-    useLyricsStore.getState().recomputeForMode(nextMode);
-  };
 
   return (
     <View style={[styles.container, {backgroundColor: theme.background}]}>
@@ -73,11 +63,10 @@ export const FullScreenLyricsScreen: React.FC<Props> = ({navigation}) => {
         </View>
       </View>
 
-      <View style={styles.styleBar}>
+      <View style={styles.modeBar}>
         <SyncLevelSelector
           mode={displayMode}
-          onChange={handleModeChange}
-          isEstimated={resolved.hasEstimatedTimings}
+          onChange={switchLyricsDisplayMode}
         />
       </View>
 
@@ -127,11 +116,15 @@ const styles = StyleSheet.create({
   artist: {fontSize: 12, fontWeight: '600'},
   navBtn: {fontSize: 14, fontWeight: '700'},
   headerActions: {flexDirection: 'row', gap: 12},
+  modeBar: {
+    paddingTop: 10,
+    paddingBottom: 2,
+  },
   styleBar: {
     flexDirection: 'row',
     justifyContent: 'center',
     gap: 8,
-    paddingVertical: 10,
+    paddingVertical: 8,
     flexWrap: 'wrap',
   },
   stylePill: {paddingHorizontal: 12, paddingVertical: 6, borderRadius: 99},

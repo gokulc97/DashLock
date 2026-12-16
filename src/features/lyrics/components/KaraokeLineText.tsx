@@ -13,7 +13,8 @@ import {LyricLine} from '../models/lyrics';
 import {
   buildKaraokeLineSpec,
   computeSyllableHighlightFrame,
-  SyllableRangeSpec,
+  KaraokeGranularity,
+  KaraokeRangeSpec,
 } from '../synchronization/karaokeLineSpec';
 
 interface NativeKaraokeLineViewProps {
@@ -49,6 +50,7 @@ const NativeKaraokeLineView = isNativeKaraokeViewAvailable()
 
 interface KaraokeLineTextProps {
   line: LyricLine;
+  granularity?: KaraokeGranularity;
   isActive: boolean;
   isPast: boolean;
   fontSize: number;
@@ -69,12 +71,16 @@ function interpolateHexGray(startAlpha: number, endAlpha: number, t: number, lig
 }
 
 /**
- * Renders natural, unbroken words where each internal syllable range receives
- * progressive liquid highlighting + soft white luminous glow aligned to playback timestamps.
- * Never displays hyphens, boxes, borders, or background highlight blocks.
+ * Shared typography-first renderer for WORD and SYLLABLE modes.
+ * Renders natural, unbroken words with zero boxes, pills, borders, or hyphens:
+ * - Upcoming segments: dimmed dark grey
+ * - Completed segments within the active line: bright white (retained until line ends)
+ * - Active segment: brightest white with progressive highlight sweep + subtle luminous glow
+ * - Past lines: moderately dimmed once the next line starts
  */
 export const KaraokeLineText: React.FC<KaraokeLineTextProps> = ({
   line,
+  granularity = 'syllable',
   isActive,
   isPast,
   fontSize,
@@ -91,9 +97,9 @@ export const KaraokeLineText: React.FC<KaraokeLineTextProps> = ({
   const theme = useTheme();
   const isLight = theme.mode === 'light';
 
-  const spec = useMemo(() => buildKaraokeLineSpec(line), [line]);
+  const spec = useMemo(() => buildKaraokeLineSpec(line, granularity), [line, granularity]);
 
-  const nativeSyllables = useMemo(
+  const nativeRanges = useMemo(
     () =>
       spec.ranges.map(r => ({
         startChar: r.startChar,
@@ -108,16 +114,16 @@ export const KaraokeLineText: React.FC<KaraokeLineTextProps> = ({
     if (isLight) {
       return [
         '#0F172A',
-        'rgba(15, 23, 42, 0.56)',
-        'rgba(15, 23, 42, 0.30)',
-        enableGlow ? 'rgba(15, 23, 42, 0.18)' : 'rgba(15, 23, 42, 0.0)',
+        'rgba(15, 23, 42, 0.44)',
+        'rgba(15, 23, 42, 0.28)',
+        enableGlow ? 'rgba(15, 23, 42, 0.20)' : 'rgba(15, 23, 42, 0.0)',
       ];
     }
     return [
       '#FFFFFF',
-      'rgba(255, 255, 255, 0.56)',
+      'rgba(255, 255, 255, 0.44)',
       'rgba(255, 255, 255, 0.30)',
-      enableGlow ? 'rgba(255, 255, 255, 0.58)' : 'rgba(255, 255, 255, 0.0)',
+      enableGlow ? 'rgba(255, 255, 255, 0.72)' : 'rgba(255, 255, 255, 0.0)',
     ];
   }, [isLight, enableGlow]);
 
@@ -137,7 +143,7 @@ export const KaraokeLineText: React.FC<KaraokeLineTextProps> = ({
         <NativeKaraokeLineView
           style={styles.nativeView}
           text={spec.fullText}
-          syllables={nativeSyllables}
+          syllables={nativeRanges}
           fontSize={fontSize}
           fontFamily={fontFamily}
           lineSpacing={lineSpacing}
@@ -150,21 +156,21 @@ export const KaraokeLineText: React.FC<KaraokeLineTextProps> = ({
     );
   }
 
-  // Inline React Native single-<Text> rich span fallback (used in Jest / headless environments)
-  // Renders natural joined words cleanly without hyphens, gaps, or boxes.
+  // Inline single-<Text> rich span fallback (used in Jest / non-Android runtimes)
   const activeTextColor = palette[0];
-  const completedTextColor = palette[1];
+  const pastLineColor = palette[1];
   const upcomingTextColor = palette[2];
   const subtleGlowColor = palette[3];
 
-  // Build sequential text fragments covering every character index in spec.fullText
-  const tokens: Array<{key: string; text: string; range?: SyllableRangeSpec}> = [];
+  const tokens: Array<{key: string; text: string; range?: KaraokeRangeSpec; prevEndMs?: number; nextStartMs?: number}> = [];
   let cursor = 0;
   spec.ranges.forEach((r, idx) => {
     if (r.startChar > cursor) {
       tokens.push({
         key: `sp_${idx}`,
         text: spec.fullText.slice(cursor, r.startChar),
+        prevEndMs: idx > 0 ? spec.ranges[idx - 1]!.endMs : undefined,
+        nextStartMs: r.startMs,
       });
     }
     tokens.push({
@@ -199,22 +205,33 @@ export const KaraokeLineText: React.FC<KaraokeLineTextProps> = ({
           color: isActive
             ? activeTextColor
             : isPast
-            ? completedTextColor
+            ? pastLineColor
             : upcomingTextColor,
         },
       ]}>
       {tokens.map(tk => {
-        if (!tk.range || !isActive) {
+        if (!isActive) {
           return (
             <Text
               key={tk.key}
               style={{
                 fontWeight: '700',
-                color: isActive
-                  ? activeTextColor
-                  : isPast
-                  ? completedTextColor
-                  : upcomingTextColor,
+                color: isPast ? pastLineColor : upcomingTextColor,
+              }}>
+              {tk.text}
+            </Text>
+          );
+        }
+
+        if (!tk.range) {
+          const isCompletedSpace =
+            tk.nextStartMs !== undefined ? fallbackPositionMs >= tk.nextStartMs : false;
+          return (
+            <Text
+              key={tk.key}
+              style={{
+                fontWeight: '700',
+                color: isCompletedSpace ? activeTextColor : upcomingTextColor,
               }}>
               {tk.text}
             </Text>
@@ -226,28 +243,20 @@ export const KaraokeLineText: React.FC<KaraokeLineTextProps> = ({
         let shadowRadius = 0;
         let shadowColor = 'transparent';
 
-        if (frame.state === 'active') {
-          const luminanceAlpha = isLight
-            ? 0.45 + 0.55 * frame.progress
-            : 0.42 + 0.58 * frame.progress;
+        if (frame.state === 'completed') {
+          // Completed segments inside the active line ALWAYS stay bright white without fading
+          spanColor = activeTextColor;
+        } else if (frame.state === 'active') {
           spanColor = interpolateHexGray(
-            0.34,
+            0.35,
             1.0,
-            Math.max(0.25, luminanceAlpha),
+            Math.max(0.3, frame.progress),
             isLight,
           );
-          if (enableGlow && frame.progress > 0.05) {
+          if (enableGlow && frame.progress > 0.02) {
             shadowColor = subtleGlowColor;
-            shadowRadius = 4 + 4 * frame.progress;
+            shadowRadius = 6 + 4 * frame.progress;
           }
-        } else if (frame.state === 'completed') {
-          spanColor = interpolateHexGray(0.56, 1.0, frame.completedWarmth, isLight);
-          if (enableGlow && frame.completedWarmth > 0.1) {
-            shadowColor = subtleGlowColor;
-            shadowRadius = 4 * frame.completedWarmth;
-          }
-        } else {
-          spanColor = upcomingTextColor;
         }
 
         return (

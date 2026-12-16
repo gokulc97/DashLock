@@ -44,7 +44,6 @@ class KaraokeLineView(context: Context) : View(context) {
     private var glowColor: Int = Color.argb(145, 255, 255, 255)
 
     private val textPaint = TextPaint()
-    private val glowPaint = TextPaint()
     private var cachedLayout: StaticLayout? = null
     private var cachedLayoutWidth: Int = -1
     private var layoutDirty: Boolean = true
@@ -184,7 +183,6 @@ class KaraokeLineView(context: Context) : View(context) {
             return cachedLayout
         }
         KaraokeTextLayoutHelper.configurePaint(textPaint, fontSizeSp, fontFamilyName)
-        KaraokeTextLayoutHelper.configurePaint(glowPaint, fontSizeSp, fontFamilyName)
         cachedLayout = KaraokeTextLayoutHelper.buildStaticLayout(
             text = lineText,
             paint = textPaint,
@@ -251,12 +249,11 @@ class KaraokeLineView(context: Context) : View(context) {
         var glowClipLeft = Float.POSITIVE_INFINITY
         var glowClipRight = Float.NEGATIVE_INFINITY
         val featherPx = PixelUtil.toPixelFromDIP(8f)
-        val fadeDurationMs = 380.0
 
         val rowSpans = syllables.filter { it.endChar > rowStartChar && it.startChar < rowEndChar }
         if (rowSpans.isEmpty()) {
             textPaint.shader = null
-            textPaint.color = upcomingColor
+            textPaint.color = activeColor
             canvas.save()
             canvas.clipRect(0f, rowTop - 2f, width.toFloat(), rowBottom + 2f)
             layout.draw(canvas)
@@ -285,7 +282,7 @@ class KaraokeLineView(context: Context) : View(context) {
         }.sortedBy { it.xStart }
 
         val firstSpan = visualSpans.first()
-        val firstColor = evalPointColor(firstSpan.startMs, firstSpan.endMs, livePosMs, fadeDurationMs)
+        val firstColor = evalCumulativeColor(firstSpan.startMs, livePosMs)
         addStop(0f, firstColor)
 
         for (i in visualSpans.indices) {
@@ -297,11 +294,11 @@ class KaraokeLineView(context: Context) : View(context) {
                 addStop((sp.xStart - rowLeft) / rowSpan, upcomingColor)
                 addStop((sp.xEnd - rowLeft) / rowSpan, upcomingColor)
             } else if (livePosMs >= sp.endMs) {
-                val c = evalCompletedColor(sp.endMs, livePosMs, fadeDurationMs)
-                addStop((sp.xStart - rowLeft) / rowSpan, c)
-                addStop((sp.xEnd - rowLeft) / rowSpan, c)
+                // Completed syllables/words in current active line NEVER dim back down — stay bright white
+                addStop((sp.xStart - rowLeft) / rowSpan, activeColor)
+                addStop((sp.xEnd - rowLeft) / rowSpan, activeColor)
             } else {
-                // Smooth liquid progress sweep 0% -> 100% across [xStart, xEnd] without boundary snaps
+                // Smooth liquid progress sweep 0% -> 100% across [xStart, xEnd]
                 val dur = (sp.endMs - sp.startMs).coerceAtLeast(1.0)
                 val progress = ((livePosMs - sp.startMs) / dur).coerceIn(0.0, 1.0).toFloat()
                 val mappedSweepX = (sp.xStart - localFeather) + (segW + 2f * localFeather) * progress
@@ -330,46 +327,46 @@ class KaraokeLineView(context: Context) : View(context) {
                 }
             }
 
-            // Soften junction between completed syllable and active/upcoming syllable
+            // Preserve clean bright/dim transition across spaces between segments
             if (i < visualSpans.size - 1) {
                 val nextSp = visualSpans[i + 1]
                 val nextStartX = max(sp.xEnd, nextSp.xStart)
                 if (nextStartX > sp.xEnd + 0.5f) {
                     val gapMid = (sp.xEnd + nextStartX) * 0.5f
-                    val rightColor = evalPointColor(nextSp.startMs, nextSp.endMs, livePosMs, fadeDurationMs)
+                    val rightColor = evalCumulativeColor(nextSp.startMs, livePosMs)
                     addStop((gapMid - rowLeft) / rowSpan, rightColor)
                 }
             }
         }
 
         val lastSpan = visualSpans.last()
-        val lastColor = if (livePosMs >= lastSpan.endMs) {
-            evalCompletedColor(lastSpan.endMs, livePosMs, fadeDurationMs)
-        } else {
-            upcomingColor
-        }
+        val lastColor = if (livePosMs >= lastSpan.endMs) activeColor else upcomingColor
         addStop(1f, lastColor)
 
         val positions = stopPositions.copyOf(stopCount)
         val colors = stopColors.copyOf(stopCount)
 
-        // Pass 1: Restrained Apple Music luminous white aura strictly behind active syllable progress
+        // Pass 1: Restrained Apple Music luminous aura strictly behind the currently active segment
         if (glowClipRight > glowClipLeft) {
-            val glowRadius = PixelUtil.toPixelFromDIP(7f)
+            val glowRadius = PixelUtil.toPixelFromDIP(9f)
             val glowPadX = PixelUtil.toPixelFromDIP(4f)
             val glowPadY = KaraokeTextLayoutHelper.verticalGlowPadPx().toFloat()
-            glowPaint.shader = null
-            glowPaint.color = Color.argb(60, 255, 255, 255)
-            glowPaint.setShadowLayer(glowRadius, 0f, 0f, glowColor)
 
             canvas.save()
             canvas.clipRect(glowClipLeft - glowPadX, rowTop - glowPadY, glowClipRight + glowPadX, rowBottom + glowPadY)
-            drawStaticRowWithPaint(canvas, layout, glowPaint)
+            val savedShader = textPaint.shader
+            val savedColor = textPaint.color
+            textPaint.shader = null
+            textPaint.color = ColorUtils.setAlphaComponent(activeColor, 110)
+            textPaint.setShadowLayer(glowRadius, 0f, 0f, glowColor)
+            layout.draw(canvas)
+            textPaint.clearShadowLayer()
+            textPaint.shader = savedShader
+            textPaint.color = savedColor
             canvas.restore()
-            glowPaint.clearShadowLayer()
         }
 
-        // Pass 2: Crisp intact glyph run rendered once with smooth horizontal gradient shader
+        // Pass 2: Crisp intact glyph run rendered once with smooth horizontal cumulative gradient shader
         textPaint.clearShadowLayer()
         textPaint.shader = LinearGradient(
             rowLeft, 0f, rowRight, 0f,
@@ -383,31 +380,8 @@ class KaraokeLineView(context: Context) : View(context) {
         textPaint.shader = null
     }
 
-    private fun drawStaticRowWithPaint(canvas: Canvas, layout: StaticLayout, customPaint: TextPaint) {
-        val savedShader = textPaint.shader
-        val savedColor = textPaint.color
-        textPaint.shader = customPaint.shader
-        textPaint.color = customPaint.color
-        textPaint.setShadowLayer(PixelUtil.toPixelFromDIP(7f), 0f, 0f, glowColor)
-        layout.draw(canvas)
-        textPaint.clearShadowLayer()
-        textPaint.shader = savedShader
-        textPaint.color = savedColor
-    }
-
-    private fun evalCompletedColor(endMs: Double, livePosMs: Double, fadeDurationMs: Double): Int {
-        val elapsed = (livePosMs - endMs).coerceAtLeast(0.0)
-        val t = (elapsed / fadeDurationMs).coerceIn(0.0, 1.0).toFloat()
-        val smooth = t * t * (3f - 2f * t)
-        return ColorUtils.blendARGB(activeColor, completedColor, smooth)
-    }
-
-    private fun evalPointColor(startMs: Double, endMs: Double, livePosMs: Double, fadeDurationMs: Double): Int {
-        return when {
-            livePosMs < startMs -> upcomingColor
-            livePosMs >= endMs -> evalCompletedColor(endMs, livePosMs, fadeDurationMs)
-            else -> activeColor
-        }
+    private fun evalCumulativeColor(startMs: Double, livePosMs: Double): Int {
+        return if (livePosMs >= startMs) activeColor else upcomingColor
     }
 
     private fun addStop(rawFraction: Float, color: Int) {

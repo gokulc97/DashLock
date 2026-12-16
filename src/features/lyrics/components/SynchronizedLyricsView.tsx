@@ -1,4 +1,4 @@
-import React, {useEffect, useMemo, useRef, useState} from 'react';
+import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {ScrollView, StyleSheet, Text, View} from 'react-native';
 import Animated, {useAnimatedStyle, withTiming} from 'react-native-reanimated';
 import {useLyricsStore} from '@/app/store/useLyricsStore';
@@ -37,7 +37,7 @@ interface AnimatedLyricLineProps {
   presentation: LyricsPresentationStyle;
   fontSize: number;
   fontFamily?: string;
-  secondaryColor: string;
+  isLightTheme: boolean;
   mutedColor: string;
   accentColor: string;
   basePositionMs: number;
@@ -45,7 +45,7 @@ interface AnimatedLyricLineProps {
   isPlaying: boolean;
   playbackSpeed: number;
   fallbackPositionMs: number;
-  onMeasureY: (idx: number, y: number) => void;
+  onMeasureLayout: (idx: number, y: number, height: number) => void;
 }
 
 const useNativeKaraoke = isNativeKaraokeViewAvailable();
@@ -61,7 +61,7 @@ const AnimatedLyricLineInner: React.FC<AnimatedLyricLineProps> = ({
   presentation,
   fontSize,
   fontFamily,
-  secondaryColor,
+  isLightTheme,
   mutedColor,
   accentColor,
   basePositionMs,
@@ -69,57 +69,51 @@ const AnimatedLyricLineInner: React.FC<AnimatedLyricLineProps> = ({
   isPlaying,
   playbackSpeed,
   fallbackPositionMs,
-  onMeasureY,
+  onMeasureLayout,
 }) => {
   const isMinimal = presentation === 'minimal_centered';
   const enableGlow =
     presentation === 'classic_karaoke' ||
     presentation === 'fullscreen_immersive' ||
     presentation === 'apple_music';
-  const animDuration = isMinimal ? 140 : Math.min(280, styleSettings.scrollSpeedMs);
+  const animDuration = isMinimal ? 140 : Math.min(260, styleSettings.scrollSpeedMs);
 
-  // In SYLLABLE mode, KaraokeLineText manages internal dim/bright luminance directly without double-dimming.
-  const lineTargetOpacity =
-    displayMode === 'syllable'
-      ? 1
-      : displayMode === 'line'
-      ? isActive
-        ? 1
-        : isPast
-        ? Math.max(0.28, styleSettings.inactiveOpacity * 0.8)
-        : styleSettings.inactiveOpacity
-      : isActive
+  const isTypographyProgressiveMode = displayMode === 'word' || displayMode === 'syllable';
+
+  const lineTargetOpacity = isTypographyProgressiveMode
+    ? 1
+    : displayMode === 'line'
+    ? isActive
       ? 1
       : isPast
-      ? 0.62
-      : 0.5;
+      ? 0.44
+      : 0.3
+    : isActive
+    ? 1
+    : 1;
 
-  const targetScale =
-    displayMode === 'syllable'
-      ? isActive && !isMinimal
-        ? 1.02
-        : 0.99
-      : isActive && !isMinimal
-      ? 1.03
-      : 0.97;
+  const targetScale = isActive && !isMinimal ? 1.02 : 0.99;
 
   const animatedStyle = useAnimatedStyle(() => ({
     opacity: withTiming(lineTargetOpacity, {duration: animDuration}),
     transform: [{scale: withTiming(targetScale, {duration: animDuration})}],
   }));
 
-  const shouldRenderSegmentedWords =
-    (displayMode === 'word' || displayMode === 'phoneme') &&
-    Boolean(line.words && line.words.length > 0);
+  const brightLineColor = isLightTheme ? '#0F172A' : '#FFFFFF';
+  const pastLineColor = isLightTheme ? 'rgba(15, 23, 42, 0.44)' : 'rgba(255, 255, 255, 0.44)';
+  const upcomingLineColor = isLightTheme ? 'rgba(15, 23, 42, 0.28)' : 'rgba(255, 255, 255, 0.30)';
+  const lineGlowColor = isLightTheme ? 'rgba(15, 23, 42, 0.18)' : 'rgba(255, 255, 255, 0.68)';
 
   return (
     <Animated.View
-      onLayout={e => onMeasureY(idx, e.nativeEvent.layout.y)}
+      onLayout={e =>
+        onMeasureLayout(idx, e.nativeEvent.layout.y, e.nativeEvent.layout.height)
+      }
       style={[
         styles.lineContainer,
         animatedStyle,
         {
-          marginBottom: fontSize * (styleSettings.lineSpacing - 0.8),
+          marginBottom: fontSize * (styleSettings.lineSpacing - 0.78),
           alignItems:
             styleSettings.textAlign === 'center'
               ? 'center'
@@ -128,9 +122,10 @@ const AnimatedLyricLineInner: React.FC<AnimatedLyricLineProps> = ({
               : 'flex-start',
         },
       ]}>
-      {displayMode === 'syllable' ? (
+      {isTypographyProgressiveMode ? (
         <KaraokeLineText
           line={line}
+          granularity={displayMode}
           isActive={isActive}
           isPast={isPast}
           fontSize={fontSize}
@@ -144,7 +139,7 @@ const AnimatedLyricLineInner: React.FC<AnimatedLyricLineProps> = ({
           playbackSpeed={playbackSpeed}
           fallbackPositionMs={fallbackPositionMs}
         />
-      ) : shouldRenderSegmentedWords ? (
+      ) : displayMode === 'phoneme' && line.words && line.words.length > 0 ? (
         <View
           style={[
             styles.wordsWrap,
@@ -157,31 +152,25 @@ const AnimatedLyricLineInner: React.FC<AnimatedLyricLineProps> = ({
                   : 'flex-start',
             },
           ]}>
-          {line.words!.map((word, wIdx) => {
-            const isPastWord =
-              isPast ||
-              (isActive && syncState.wordIndex >= 0 && wIdx < syncState.wordIndex);
+          {line.words.map((word, wIdx) => {
+            const isCompletedWordInLine =
+              isActive && syncState.wordIndex >= 0 && wIdx < syncState.wordIndex;
             const isActiveWord = isActive && wIdx === syncState.wordIndex;
             return (
               <SyllableText
                 key={`${word.id ?? wIdx}-${word.text}`}
                 word={word}
-                displayMode={displayMode}
+                isActiveLine={isActive}
+                isPastLine={isPast}
                 isActiveWord={isActiveWord}
-                isPastWord={isPastWord}
+                isCompletedWordInLine={isCompletedWordInLine}
                 activeSyllableIndex={isActiveWord ? syncState.syllableIndex : -1}
                 activePhonemeIndex={isActiveWord ? syncState.phonemeIndex : -1}
-                syllableProgress={syncState.syllableProgress}
                 phonemeProgress={syncState.phonemeProgress}
-                activeSyllableColor={styleSettings.activeSyllableColor}
-                activeWordColor={styleSettings.activeWordColor}
-                completedSyllableColor={styleSettings.completedSyllableColor}
-                inactiveColor={secondaryColor}
-                inactiveOpacity={styleSettings.inactiveOpacity}
+                isLightTheme={isLightTheme}
                 fontSize={fontSize}
                 fontFamily={fontFamily}
                 enableGlow={enableGlow}
-                presentation={presentation}
               />
             );
           })}
@@ -189,19 +178,19 @@ const AnimatedLyricLineInner: React.FC<AnimatedLyricLineProps> = ({
       ) : (
         <Text
           style={{
-            fontSize: isActive ? fontSize * 1.05 : fontSize,
+            fontSize,
             fontFamily,
-            fontWeight: isActive ? '800' : isPast ? '600' : '500',
+            fontWeight: isActive ? '800' : '700',
             color: isActive
-              ? styleSettings.activeWordColor
+              ? brightLineColor
               : isPast
-              ? styleSettings.completedSyllableColor
-              : secondaryColor,
+              ? pastLineColor
+              : upcomingLineColor,
             textAlign: styleSettings.textAlign,
             textShadowColor:
-              enableGlow && isActive ? styleSettings.activeSyllableColor : 'transparent',
+              enableGlow && isActive ? lineGlowColor : 'transparent',
             textShadowOffset: {width: 0, height: 0},
-            textShadowRadius: enableGlow && isActive ? 10 : 0,
+            textShadowRadius: enableGlow && isActive ? 9 : 0,
           }}>
           {line.text}
         </Text>
@@ -228,14 +217,14 @@ const AnimatedLyricLine = React.memo(AnimatedLyricLineInner, (prev, next) => {
     prev.fontFamily !== next.fontFamily ||
     prev.presentation !== next.presentation ||
     prev.styleSettings !== next.styleSettings ||
-    prev.secondaryColor !== next.secondaryColor ||
+    prev.isLightTheme !== next.isLightTheme ||
     prev.accentColor !== next.accentColor
   ) {
     return false;
   }
 
-  // Native KaraokeLineView drives 60fps sweeps via Choreographer when playbackSnapshot matches
-  if (next.displayMode === 'syllable') {
+  // Native KaraokeLineView handles frame-accurate 60fps progression for BOTH WORD and SYLLABLE modes
+  if (next.displayMode === 'syllable' || next.displayMode === 'word') {
     if (useNativeKaraoke) {
       return (
         prev.basePositionMs === next.basePositionMs &&
@@ -248,7 +237,7 @@ const AnimatedLyricLine = React.memo(AnimatedLyricLineInner, (prev, next) => {
     return prev.fallbackPositionMs === next.fallbackPositionMs;
   }
 
-  // In WORD / PHONEME / LINE modes, non-active lines never change mid-line
+  // In LINE / PHONEME modes, non-active lines never change until lineIndex advances
   if (!next.isActive && !prev.isActive) return true;
   return prev.syncState === next.syncState;
 });
@@ -264,14 +253,19 @@ export const SynchronizedLyricsView: React.FC<SynchronizedLyricsViewProps> = ({
   compact = false,
 }) => {
   const theme = useTheme();
+  const isLightTheme = theme.mode === 'light';
   const scrollRef = useRef<ScrollView>(null);
-  const lineOffsets = useRef<Record<number, number>>({});
+  const lineLayouts = useRef<Record<number, {y: number; height: number}>>({});
+  const lastScrolledLineRef = useRef<number>(-999);
+  const pendingCenterIdxRef = useRef<number | null>(null);
   const [viewportHeight, setViewportHeight] = useState(0);
 
   const session = useMusicStore(s => s.session);
   const lyricsSyncOffsetMs = useSettingsStore(s => s.lyricsSyncOffsetMs);
+  const usesNativeProgressive =
+    useNativeKaraoke && (displayMode === 'syllable' || displayMode === 'word');
   const lastPositionMs = useLyricsStore(s =>
-    useNativeKaraoke && displayMode === 'syllable' && session ? 0 : s.lastPositionMs,
+    usesNativeProgressive && session ? 0 : s.lastPositionMs,
   );
 
   const resolved = useMemo(
@@ -287,18 +281,58 @@ export const SynchronizedLyricsView: React.FC<SynchronizedLyricsViewProps> = ({
   const isPlaying = Boolean(session?.isPlaying);
   const playbackSpeed = session?.playbackSpeed || 1;
 
-  useEffect(() => {
-    if (syncState.lineIndex >= 0 && scrollRef.current) {
-      const y = lineOffsets.current[syncState.lineIndex];
-      if (y !== undefined) {
-        const anchor = viewportHeight > 0 ? Math.round(viewportHeight * 0.34) : compact ? 42 : 120;
-        scrollRef.current.scrollTo({
-          y: Math.max(0, y - anchor),
-          animated: true,
-        });
+  const centerLine = useCallback(
+    (targetIdx: number, animated: boolean): boolean => {
+      if (!scrollRef.current || viewportHeight <= 0) return false;
+      if (targetIdx < 0) {
+        scrollRef.current.scrollTo({y: 0, animated});
+        return true;
       }
+      const box = lineLayouts.current[targetIdx];
+      if (!box) return false;
+      const targetY = Math.max(0, box.y + box.height / 2 - viewportHeight / 2);
+      scrollRef.current.scrollTo({y: targetY, animated});
+      return true;
+    },
+    [viewportHeight],
+  );
+
+  // Scroll smoothly ONLY when the active line actually changes
+  useEffect(() => {
+    if (syncState.lineIndex === lastScrolledLineRef.current) return;
+    const isInitial = lastScrolledLineRef.current === -999;
+    lastScrolledLineRef.current = syncState.lineIndex;
+    if (!centerLine(syncState.lineIndex, !isInitial)) {
+      pendingCenterIdxRef.current = syncState.lineIndex;
     }
-  }, [syncState.lineIndex, compact, displayMode, viewportHeight]);
+  }, [syncState.lineIndex, centerLine]);
+
+  // Re-center without scroll jump when viewport resizes or mode layout density changes
+  useEffect(() => {
+    lineLayouts.current = {};
+    pendingCenterIdxRef.current = syncState.lineIndex;
+    const raf = requestAnimationFrame(() => {
+      if (centerLine(syncState.lineIndex, false)) {
+        pendingCenterIdxRef.current = null;
+      }
+    });
+    return () => cancelAnimationFrame(raf);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [displayMode, viewportHeight, document]);
+
+  useEffect(() => {
+    lastScrolledLineRef.current = syncState.lineIndex;
+  }, [document]);
+
+  const handleMeasureLayout = useCallback(
+    (idx: number, y: number, height: number) => {
+      lineLayouts.current[idx] = {y, height};
+      if (pendingCenterIdxRef.current === idx && centerLine(idx, false)) {
+        pendingCenterIdxRef.current = null;
+      }
+    },
+    [centerLine],
+  );
 
   if (isLoading) {
     return (
@@ -341,21 +375,24 @@ export const SynchronizedLyricsView: React.FC<SynchronizedLyricsViewProps> = ({
       ? 'monospace'
       : undefined;
 
-  const isMinimal = presentation === 'minimal_centered';
-  const topPad = viewportHeight > 0 ? Math.max(16, Math.round(viewportHeight * 0.16)) : 20;
-  const bottomPad = viewportHeight > 0 ? Math.max(40, Math.round(viewportHeight * 0.48)) : 48;
+  const halfViewport = viewportHeight > 0 ? Math.round(viewportHeight * 0.44) : 32;
+  const topPad = Math.max(20, halfViewport);
+  const bottomPad = Math.max(40, halfViewport + 12);
 
   return (
     <ScrollView
       ref={scrollRef}
       style={styles.scroll}
-      onLayout={e => setViewportHeight(e.nativeEvent.layout.height)}
+      onLayout={e => {
+        const nextH = e.nativeEvent.layout.height;
+        if (Math.abs(nextH - viewportHeight) > 1) {
+          setViewportHeight(nextH);
+        }
+      }}
       contentContainerStyle={[
         styles.contentContainer,
         {paddingTop: topPad, paddingBottom: bottomPad},
-        isMinimal && styles.minimalContent,
       ]}
-      removeClippedSubviews
       showsVerticalScrollIndicator={false}>
       {activeDoc.lines.map((line, idx) => (
         <AnimatedLyricLine
@@ -370,7 +407,7 @@ export const SynchronizedLyricsView: React.FC<SynchronizedLyricsViewProps> = ({
           presentation={presentation}
           fontSize={fontSize}
           fontFamily={fontFamily}
-          secondaryColor={theme.textSecondary}
+          isLightTheme={isLightTheme}
           mutedColor={theme.textMuted}
           accentColor={theme.accent}
           basePositionMs={basePositionMs}
@@ -378,9 +415,7 @@ export const SynchronizedLyricsView: React.FC<SynchronizedLyricsViewProps> = ({
           isPlaying={isPlaying}
           playbackSpeed={playbackSpeed}
           fallbackPositionMs={lastPositionMs}
-          onMeasureY={(i, y) => {
-            lineOffsets.current[i] = y;
-          }}
+          onMeasureLayout={handleMeasureLayout}
         />
       ))}
     </ScrollView>
@@ -393,10 +428,6 @@ const styles = StyleSheet.create({
   },
   contentContainer: {
     paddingHorizontal: 14,
-  },
-  minimalContent: {
-    flexGrow: 1,
-    justifyContent: 'center',
   },
   centerBox: {
     flex: 1,

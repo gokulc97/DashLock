@@ -1,204 +1,84 @@
 import React from 'react';
 import {StyleSheet, Text, View} from 'react-native';
-import {LyricsDisplayMode, LyricsPresentationStyle} from '@/core/types';
 import {LyricPhoneme, LyricWord} from '../models/lyrics';
 
 interface SyllableTextProps {
   word: LyricWord;
-  displayMode: LyricsDisplayMode;
+  isActiveLine: boolean;
+  isPastLine: boolean;
   isActiveWord: boolean;
-  isPastWord: boolean;
+  isCompletedWordInLine: boolean;
   activeSyllableIndex: number;
   activePhonemeIndex: number;
-  syllableProgress: number;
   phonemeProgress: number;
-  activeSyllableColor: string;
-  activeWordColor: string;
-  completedSyllableColor: string;
-  inactiveColor: string;
-  inactiveOpacity: number;
+  isLightTheme: boolean;
   fontSize: number;
   fontFamily?: string;
   enableGlow: boolean;
-  presentation: LyricsPresentationStyle;
 }
 
-type SegmentState = 'active' | 'completed' | 'upcoming';
-
-function hexWithAlpha(hex: string, alphaHex: string): string {
-  if (/^#[0-9A-Fa-f]{6}$/.test(hex)) {
-    return `${hex}${alphaHex}`;
-  }
-  return 'rgba(255, 94, 126, 0.24)';
-}
-
-function getSegmentTextStyle(
-  state: SegmentState,
-  activeColor: string,
-  completedColor: string,
-  inactiveColor: string,
-  inactiveOpacity: number,
-  enableGlow: boolean,
-  glowColor: string,
-) {
-  if (state === 'active') {
-    return {
-      color: activeColor,
-      opacity: 1,
-      fontWeight: '900' as const,
-      textShadowColor: enableGlow ? glowColor : 'transparent',
-      textShadowOffset: {width: 0, height: 0},
-      textShadowRadius: enableGlow ? 10 : 0,
-    };
-  }
-  if (state === 'completed') {
-    return {
-      color: completedColor,
-      opacity: 0.72,
-      fontWeight: '600' as const,
-      textShadowColor: 'transparent',
-      textShadowOffset: {width: 0, height: 0},
-      textShadowRadius: 0,
-    };
-  }
-  return {
-    color: inactiveColor,
-    opacity: Math.max(0.28, Math.min(0.55, inactiveOpacity)),
-    fontWeight: '500' as const,
-    textShadowColor: 'transparent',
-    textShadowOffset: {width: 0, height: 0},
-    textShadowRadius: 0,
-  };
-}
-
+/**
+ * Pure typography-first renderer for PHONEME mode:
+ * - Zero boxes, zero pills, zero borders, zero background chips
+ * - Completed phonemes inside current line stay crisp bright white
+ * - Active phoneme is brightest white with subtle glow
+ * - Upcoming phonemes are dimmed dark grey
+ * - Preserves parent word caption cleanly underneath each IPA group
+ */
 export const SyllableText: React.FC<SyllableTextProps> = ({
   word,
-  displayMode,
+  isActiveLine,
+  isPastLine,
   isActiveWord,
-  isPastWord,
+  isCompletedWordInLine,
   activeSyllableIndex,
   activePhonemeIndex,
-  syllableProgress,
   phonemeProgress,
-  activeSyllableColor,
-  activeWordColor,
-  completedSyllableColor,
-  inactiveColor,
-  inactiveOpacity,
+  isLightTheme,
   fontSize,
   fontFamily,
   enableGlow,
-  presentation,
 }) => {
-  const isWordTracking = presentation === 'floating';
-  const wordState: SegmentState = isPastWord
-    ? 'completed'
-    : isActiveWord
-    ? 'active'
-    : 'upcoming';
+  const flatPhonemes: Array<{
+    phoneme: LyricPhoneme;
+    sIdx: number;
+    pIdx: number;
+  }> = [];
 
-  // MODE 4: PHONEME (/k/ /æ/ /t/ grouped by parent word)
-  if (displayMode === 'phoneme') {
-    const flatPhonemes: Array<{
-      phoneme: LyricPhoneme;
-      sIdx: number;
-      pIdx: number;
-    }> = [];
-
-    (word.syllables ?? []).forEach((syl, sIdx) => {
-      (syl.phonemes ?? []).forEach((phoneme, pIdx) => {
-        flatPhonemes.push({phoneme, sIdx, pIdx});
-      });
+  (word.syllables ?? []).forEach((syl, sIdx) => {
+    (syl.phonemes ?? []).forEach((phoneme, pIdx) => {
+      flatPhonemes.push({phoneme, sIdx, pIdx});
     });
+  });
 
-    if (flatPhonemes.length === 0) {
-      const segStyle = getSegmentTextStyle(
-        wordState,
-        activeWordColor,
-        completedSyllableColor,
-        inactiveColor,
-        inactiveOpacity,
-        enableGlow,
-        activeSyllableColor,
-      );
-      return (
-        <View style={styles.wordGroupPill}>
-          <Text style={[styles.wordText, {fontSize: Math.max(13, fontSize * 0.78), fontFamily}, segStyle]}>
-            {word.text}
-          </Text>
-        </View>
-      );
-    }
+  const brightColor = isLightTheme ? '#0F172A' : '#FFFFFF';
+  const pastLineColor = isLightTheme ? 'rgba(15, 23, 42, 0.44)' : 'rgba(255, 255, 255, 0.44)';
+  const upcomingColor = isLightTheme ? 'rgba(15, 23, 42, 0.28)' : 'rgba(255, 255, 255, 0.30)';
+  const glowColor = isLightTheme ? 'rgba(15, 23, 42, 0.22)' : 'rgba(255, 255, 255, 0.72)';
 
+  const phonemeFontSize = Math.max(13, Math.round(fontSize * 0.72));
+
+  if (flatPhonemes.length === 0) {
+    const color = !isActiveLine
+      ? isPastLine
+        ? pastLineColor
+        : upcomingColor
+      : isActiveWord || isCompletedWordInLine
+      ? brightColor
+      : upcomingColor;
     return (
-      <View
-        style={[
-          styles.phonemeWordBox,
-          isActiveWord
-            ? {
-                borderColor: hexWithAlpha(activeSyllableColor, '66'),
-                backgroundColor: hexWithAlpha(activeSyllableColor, '1A'),
-              }
-            : {borderColor: 'rgba(255,255,255,0.08)'},
-        ]}>
-        <View style={styles.phonemeRow}>
-          {flatPhonemes.map(({phoneme, sIdx, pIdx}, idx) => {
-            const isPastPhn =
-              isPastWord ||
-              (isActiveWord &&
-                (sIdx < activeSyllableIndex ||
-                  (sIdx === activeSyllableIndex && pIdx < activePhonemeIndex)));
-            const isCurrentPhn =
-              isActiveWord && sIdx === activeSyllableIndex && pIdx === activePhonemeIndex;
-            const phnState: SegmentState = isCurrentPhn
-              ? 'active'
-              : isPastPhn
-              ? 'completed'
-              : 'upcoming';
-
-            const segStyle = getSegmentTextStyle(
-              phnState,
-              '#FFFFFF',
-              completedSyllableColor,
-              inactiveColor,
-              inactiveOpacity,
-              enableGlow,
-              activeSyllableColor,
-            );
-
-            return (
-              <View
-                key={`${phoneme.id ?? phoneme.ipa}-${idx}`}
-                style={[
-                  styles.phonemeChip,
-                  isCurrentPhn && {
-                    backgroundColor: activeSyllableColor,
-                    opacity: 0.9 + 0.1 * phonemeProgress,
-                  },
-                ]}>
-                <Text
-                  style={[
-                    styles.phonemeText,
-                    {fontSize: Math.max(12, Math.round(fontSize * 0.68)), fontFamily},
-                    segStyle,
-                    isCurrentPhn && {color: '#FFFFFF'},
-                  ]}>
-                  /{phoneme.ipa}/
-                </Text>
-              </View>
-            );
-          })}
-        </View>
+      <View style={styles.phonemeWordSlot}>
         <Text
           style={[
-            styles.parentWordCaption,
+            styles.wordText,
             {
-              color: isActiveWord
-                ? activeSyllableColor
-                : isPastWord
-                ? completedSyllableColor
-                : inactiveColor,
-              opacity: isActiveWord ? 0.95 : isPastWord ? 0.6 : 0.4,
+              fontSize: phonemeFontSize,
+              fontFamily,
+              fontWeight: isActiveWord ? '800' : '700',
+              color,
+              textShadowColor: enableGlow && isActiveWord ? glowColor : 'transparent',
+              textShadowOffset: {width: 0, height: 0},
+              textShadowRadius: enableGlow && isActiveWord ? 8 : 0,
             },
           ]}>
           {word.text}
@@ -207,132 +87,78 @@ export const SyllableText: React.FC<SyllableTextProps> = ({
     );
   }
 
-  // MODE 3: SYLLABLE fallback (continuous natural word, zero hyphens or boxes)
-  if (displayMode === 'syllable' && word.syllables && word.syllables.length > 0) {
-    const activeColor = '#FFFFFF';
-    return (
-      <Text style={[styles.wordText, {fontSize, fontFamily}]}>
-        {word.syllables.map((syl, idx) => {
-          const isPastSyl =
-            isPastWord || (isActiveWord && activeSyllableIndex >= 0 && idx < activeSyllableIndex);
-          const isCurrentSyl = isActiveWord && idx === activeSyllableIndex;
-          const sylState: SegmentState = isCurrentSyl
-            ? 'active'
-            : isPastSyl
-            ? 'completed'
-            : 'upcoming';
+  return (
+    <View style={styles.phonemeWordSlot}>
+      <Text style={[styles.wordText, {fontSize: phonemeFontSize, fontFamily}]}>
+        {flatPhonemes.map(({phoneme, sIdx, pIdx}, idx) => {
+          const isCompletedInCurrentLine =
+            isActiveLine &&
+            (isCompletedWordInLine ||
+              (isActiveWord &&
+                (sIdx < activeSyllableIndex ||
+                  (sIdx === activeSyllableIndex && pIdx < activePhonemeIndex))));
+          const isCurrentPhn =
+            isActiveLine && isActiveWord && sIdx === activeSyllableIndex && pIdx === activePhonemeIndex;
 
-          const segStyle = getSegmentTextStyle(
-            sylState,
-            activeColor,
-            completedSyllableColor,
-            inactiveColor,
-            inactiveOpacity,
-            enableGlow,
-            '#FFFFFF',
-          );
+          const color = !isActiveLine
+            ? isPastLine
+              ? pastLineColor
+              : upcomingColor
+            : isCurrentPhn || isCompletedInCurrentLine
+            ? brightColor
+            : upcomingColor;
 
           return (
-            <Text
-              key={`${syl.id ?? syl.text}-${idx}`}
-              style={[
-                styles.wordText,
-                {fontSize, fontFamily},
-                segStyle,
-                isCurrentSyl && {
-                  opacity: 0.72 + 0.28 * syllableProgress,
-                },
-              ]}>
-              {syl.text}
-            </Text>
+            <React.Fragment key={`${phoneme.id ?? phoneme.ipa}-${idx}`}>
+              {idx > 0 ? <Text style={{color: upcomingColor}}> </Text> : null}
+              <Text
+                style={{
+                  fontWeight: isCurrentPhn ? '900' : isCompletedInCurrentLine ? '800' : '600',
+                  color,
+                  textShadowColor:
+                    enableGlow && isCurrentPhn ? glowColor : 'transparent',
+                  textShadowOffset: {width: 0, height: 0},
+                  textShadowRadius:
+                    enableGlow && isCurrentPhn ? 7 + 3 * phonemeProgress : 0,
+                }}>
+                /{phoneme.ipa}/
+              </Text>
+            </React.Fragment>
           );
         })}
-        {' '}
       </Text>
-    );
-  }
-
-  // MODE 2: WORD (DEFAULT)
-  const segStyle = getSegmentTextStyle(
-    wordState,
-    activeWordColor,
-    completedSyllableColor,
-    inactiveColor,
-    inactiveOpacity,
-    enableGlow,
-    activeSyllableColor,
-  );
-
-  return (
-    <View style={styles.wordRow}>
-      <View
+      <Text
         style={[
-          styles.segmentPad,
-          isActiveWord && {
-            backgroundColor: hexWithAlpha(activeSyllableColor, '38'),
-            borderRadius: 7,
+          styles.parentWordCaption,
+          {
+            color: !isActiveLine
+              ? isPastLine
+                ? pastLineColor
+                : upcomingColor
+              : isActiveWord || isCompletedWordInLine
+              ? brightColor
+              : upcomingColor,
+            opacity: isActiveWord ? 0.92 : isCompletedWordInLine ? 0.72 : 0.45,
           },
         ]}>
-        <Text style={[styles.wordText, {fontSize, fontFamily}, segStyle]}>
-          {word.text}
-        </Text>
-      </View>
-      <Text style={{fontSize}}> </Text>
+        {word.text}
+      </Text>
     </View>
   );
 };
 
 const styles = StyleSheet.create({
-  wordRow: {
-    flexDirection: 'row',
-    flexWrap: 'nowrap',
-    alignItems: 'baseline',
-    marginVertical: 1,
-  },
-  syllableWordSlot: {
+  phonemeWordSlot: {
     alignItems: 'center',
-  },
-  segmentPad: {
-    paddingHorizontal: 3,
-    paddingVertical: 1,
+    marginHorizontal: 7,
+    marginVertical: 3,
   },
   wordText: {
     includeFontPadding: false,
   },
-  sylSep: {
-    fontWeight: '600',
-    marginHorizontal: -1,
-  },
-  wordGroupPill: {
-    paddingHorizontal: 4,
-    paddingVertical: 2,
-  },
-  phonemeWordBox: {
-    alignItems: 'center',
-    borderWidth: 1,
-    borderRadius: 8,
-    paddingHorizontal: 5,
-    paddingVertical: 3,
-    marginHorizontal: 3,
-    marginVertical: 2,
-  },
-  phonemeRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'center',
-    gap: 2,
-  },
-  phonemeChip: {
-    borderRadius: 5,
-    paddingHorizontal: 3,
-    paddingVertical: 1,
-  },
-  phonemeText: {
-    includeFontPadding: false,
-  },
   parentWordCaption: {
-    fontSize: 9.5,
-    fontWeight: '700',
-    marginTop: 1,
+    fontSize: 10,
+    fontWeight: '600',
+    marginTop: 2,
   },
 });

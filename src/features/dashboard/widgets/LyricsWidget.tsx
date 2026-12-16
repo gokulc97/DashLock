@@ -1,13 +1,14 @@
-import React, {useMemo} from 'react';
+import React from 'react';
 import {Pressable, StyleSheet, Text, View} from 'react-native';
 import {useLyricsStore} from '@/app/store/useLyricsStore';
 import {useSettingsStore} from '@/app/store/useSettingsStore';
 import {useTheme} from '@/core/theme/ThemeContext';
 import {radii, spacing} from '@/core/theme/tokens';
-import {LyricsDisplayMode} from '@/core/types';
-import {SyncLevelSelector} from '@/features/lyrics/components/SyncLevelSelector';
 import {SynchronizedLyricsView} from '@/features/lyrics/components/SynchronizedLyricsView';
-import {resolveLyricsHierarchyForDisplay} from '@/features/lyrics/synchronization/lyricsHierarchyResolver';
+import {
+  cycleNextSyncMode,
+  switchLyricsDisplayMode,
+} from '@/features/lyrics/synchronization/lyricsModeController';
 
 interface LyricsWidgetProps {
   onOpenFullScreen?: () => void;
@@ -22,16 +23,11 @@ export const LyricsWidget: React.FC<LyricsWidgetProps> = ({onOpenFullScreen}) =>
   const lyricsStyle = useSettingsStore(s => s.lyricsStyle);
   const presentation = useSettingsStore(s => s.lyricsPresentation);
   const displayMode = useSettingsStore(s => s.lyricsDisplayMode);
-  const updateSettings = useSettingsStore(s => s.updateSettings);
 
-  const resolved = useMemo(
-    () => resolveLyricsHierarchyForDisplay(document, displayMode),
-    [document, displayMode],
-  );
+  const hasVisibleLyrics = Boolean(document && document.lines.length > 0 && !error && !isLoading);
 
-  const handleModeChange = (nextMode: LyricsDisplayMode) => {
-    updateSettings({lyricsDisplayMode: nextMode});
-    useLyricsStore.getState().recomputeForMode(nextMode);
+  const handleCycleMode = () => {
+    switchLyricsDisplayMode(cycleNextSyncMode(displayMode));
   };
 
   return (
@@ -45,17 +41,32 @@ export const LyricsWidget: React.FC<LyricsWidgetProps> = ({onOpenFullScreen}) =>
         },
       ]}>
       <View style={styles.header}>
-        <SyncLevelSelector
-          mode={displayMode}
-          onChange={handleModeChange}
-          isEstimated={resolved.hasEstimatedTimings}
-          compact
-        />
-        {onOpenFullScreen && (
-          <Pressable onPress={onOpenFullScreen} style={styles.expandBtn}>
-            <Text style={[styles.expand, {color: theme.textSecondary}]}>Expand ↗</Text>
+        {hasVisibleLyrics ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Lyrics synchronization mode"
+            accessibilityValue={{text: displayMode.toUpperCase()}}
+            hitSlop={10}
+            onPress={handleCycleMode}
+            style={styles.modeToggle}>
+            <Text style={[styles.modeText, {color: theme.accent}]}>
+              {displayMode.toUpperCase()}
+            </Text>
           </Pressable>
+        ) : (
+          <View />
         )}
+
+        {onOpenFullScreen ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Open Full Lyrics"
+            hitSlop={10}
+            onPress={onOpenFullScreen}
+            style={styles.expandBtn}>
+            <Text style={[styles.expandArrow, {color: theme.textSecondary}]}>↗</Text>
+          </Pressable>
+        ) : null}
       </View>
 
       <SynchronizedLyricsView
@@ -83,18 +94,27 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 4,
+    paddingHorizontal: 8,
     paddingTop: 4,
-    paddingBottom: 6,
-    gap: 8,
+    paddingBottom: 4,
+    minHeight: 28,
+  },
+  modeToggle: {
+    paddingVertical: 3,
+    paddingRight: 8,
+  },
+  modeText: {
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 1.1,
   },
   expandBtn: {
-    flexShrink: 0,
-    paddingVertical: 4,
-    paddingLeft: 6,
+    paddingVertical: 2,
+    paddingLeft: 8,
   },
-  expand: {
-    fontSize: 12,
-    fontWeight: '600',
+  expandArrow: {
+    fontSize: 15,
+    fontWeight: '700',
+    lineHeight: 18,
   },
 });
