@@ -13,6 +13,7 @@ import {
   WidgetConfig,
 } from '@/core/types';
 import {DashLockNative} from '@/native/android/DashLockNative';
+import {normalizeVisualEffectType} from '@/features/standby/utils/lyricsEnergy';
 import {readJsonStorage, writeJsonStorage} from '@/services/storage/mmkvStorage';
 import {create} from 'zustand';
 
@@ -20,17 +21,19 @@ const STORAGE_KEY = 'dashlock.settings.v2';
 
 export const DEFAULT_VISUAL_EFFECTS: VisualEffectsSettings = {
   enabled: true,
-  effectType: 'aurora',
-  glowIntensity: 0.75,
+  effectType: 'fluid_flow',
+  glowIntensity: 0.78,
   backgroundBlur: 0.7,
-  particleDensity: 0.6,
+  particleDensity: 0.65,
   animationSpeed: 1.0,
-  colorIntensity: 0.8,
+  colorIntensity: 0.85,
   useArtworkColors: true,
   dynamicAccentColor: true,
-  backgroundOpacity: 0.65,
+  backgroundOpacity: 0.9,
   amoledOptimized: true,
   performanceMode: false,
+  reactToLyricsSpeed: true,
+  showOnLyricsCard: true,
 };
 
 interface PersistedSettings {
@@ -119,22 +122,28 @@ const rawInitialPersisted: PersistedSettings = readJsonStorage<PersistedSettings
   lyricsFontDefaultedV1: true,
 });
 
-// Upgrade legacy saved 'system' font default once to Poppins, while keeping later explicit selections
-const initialPersisted: PersistedSettings =
+// Upgrade legacy saved 'system' font and removed legacy visual effect presets once
+const upgradedFontStyle =
   !rawInitialPersisted.lyricsFontDefaultedV1 &&
   rawInitialPersisted.lyricsStyle?.fontFamily === 'system'
     ? {
-        ...rawInitialPersisted,
-        lyricsFontDefaultedV1: true,
-        lyricsStyle: {
-          ...rawInitialPersisted.lyricsStyle,
-          fontFamily: 'poppins',
-        },
+        ...rawInitialPersisted.lyricsStyle,
+        fontFamily: 'poppins' as const,
       }
-    : {
-        ...rawInitialPersisted,
-        lyricsFontDefaultedV1: true,
-      };
+    : rawInitialPersisted.lyricsStyle;
+
+const upgradedVisualEffects: VisualEffectsSettings = {
+  ...DEFAULT_VISUAL_EFFECTS,
+  ...(rawInitialPersisted.visualEffects ?? {}),
+  effectType: normalizeVisualEffectType(rawInitialPersisted.visualEffects?.effectType),
+};
+
+const initialPersisted: PersistedSettings = {
+  ...rawInitialPersisted,
+  lyricsFontDefaultedV1: true,
+  lyricsStyle: upgradedFontStyle,
+  visualEffects: upgradedVisualEffects,
+};
 
 interface SettingsStore extends PersistedSettings {
   updateSettings(patch: Partial<PersistedSettings>): void;

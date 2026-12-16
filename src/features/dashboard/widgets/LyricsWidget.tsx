@@ -6,6 +6,7 @@ import {useTheme} from '@/core/theme/ThemeContext';
 import {radii, spacing} from '@/core/theme/tokens';
 import {SyncLevelSelector} from '@/features/lyrics/components/SyncLevelSelector';
 import {SynchronizedLyricsView} from '@/features/lyrics/components/SynchronizedLyricsView';
+import {MusicVisualEffectsLayer} from '@/features/standby/components/MusicVisualEffectsLayer';
 
 interface LyricsWidgetProps {
   onOpenFullScreen?: () => void;
@@ -20,19 +21,26 @@ export const LyricsWidget: React.FC<LyricsWidgetProps> = ({onOpenFullScreen}) =>
   const lyricsStyle = useSettingsStore(s => s.lyricsStyle);
   const presentation = useSettingsStore(s => s.lyricsPresentation);
   const displayMode = useSettingsStore(s => s.lyricsDisplayMode);
+  const visualEffects = useSettingsStore(s => s.visualEffects);
 
   const hasVisibleLyrics = Boolean(document && document.lines.length > 0 && !error && !isLoading);
+  const hasCardEffect =
+    visualEffects.enabled &&
+    visualEffects.showOnLyricsCard !== false &&
+    visualEffects.effectType !== 'none';
 
   return (
     <View
+      testID="dashboard-lyrics-widget-card"
       style={[
         styles.card,
         {
-          backgroundColor: theme.surface,
+          backgroundColor: hasCardEffect ? '#000000' : theme.surface,
           borderColor: theme.cardBorder,
           borderRadius: radii.lg,
         },
       ]}>
+      {hasCardEffect ? <MusicVisualEffectsLayer variant="card" /> : null}
       <View style={styles.header}>
         {hasVisibleLyrics ? <SyncLevelSelector mode={displayMode} compact /> : <View />}
 

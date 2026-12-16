@@ -44,7 +44,7 @@ export const StandByDashboardScreen: React.FC<Props> = ({navigation}) => {
 
   return (
     <View style={[styles.container, {backgroundColor: theme.background}]}>
-      <MusicVisualEffectsLayer />
+      <MusicVisualEffectsLayer variant="ambient" />
       <BurnInShiftContainer enabled={burnInProtection} style={styles.inner}>
         <View style={styles.topBar}>
           <View style={styles.topLeft}>

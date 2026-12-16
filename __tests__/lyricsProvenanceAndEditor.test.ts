@@ -26,8 +26,15 @@ import {useMusicStore} from '@/app/store/useMusicStore';
 import {useSettingsStore} from '@/app/store/useSettingsStore';
 import {fromLyricsDocumentToCanonical} from '@/features/lyrics/canonical/lyricsJsonParser';
 import {LyricsDocument} from '@/features/lyrics/models/lyrics';
+import {ThemeStudioScreen} from '@/features/customization/screens/ThemeStudioScreen';
+import {LyricsWidget} from '@/features/dashboard/widgets/LyricsWidget';
 import {FullScreenLyricsScreen} from '@/features/lyrics/screens/FullScreenLyricsScreen';
 import {LyricsAnimationStudioScreen} from '@/features/lyrics/screens/LyricsAnimationStudioScreen';
+import {
+  computeLyricsCadence,
+  normalizeVisualEffectType,
+  VISUAL_EFFECT_OPTIONS,
+} from '@/features/standby/utils/lyricsEnergy';
 import {LyricsDetailsScreen} from '@/features/lyrics/screens/LyricsDetailsScreen';
 import {LyricsSyncEditorScreen} from '@/features/lyrics/screens/LyricsSyncEditorScreen';
 import {SynchronizedLyricsView} from '@/features/lyrics/components/SynchronizedLyricsView';
@@ -766,6 +773,133 @@ describe('Lyrics Provenance, Info Page, Read-Only Preview & 4-Level Hierarchical
     } finally {
       if (viewTree) act(() => viewTree!.unmount());
       useSettingsStore.getState().updateLyricsStyle({fontFamily: 'poppins'});
+    }
+  });
+
+  it('replaces legacy visual effects with None + cadence-reactive 70/30 effects on Full Lyrics & Dashboard Card', () => {
+    const labels = VISUAL_EFFECT_OPTIONS.map(o => o.label);
+    expect(labels).toContain('None');
+    expect(labels).toContain('Fluid Gradient Flow');
+    expect(labels).toContain('Moving Grid Lines');
+    expect(labels).toContain('Solid Color Panels');
+    expect(labels).toContain('Chromatic Horizon');
+    expect(labels).toContain('Cadence Pulse Bars');
+    expect(labels).toContain('Vector Lattice');
+    expect(labels).not.toContain('Aurora');
+    expect(labels).not.toContain('Floating Particles');
+    expect(labels).not.toContain('Gradient Waves');
+    expect(labels).not.toContain('Gradient Blobs');
+
+    // Legacy preset migrates cleanly to fluid_flow
+    expect(normalizeVisualEffectType('aurora')).toBe('fluid_flow');
+    expect(normalizeVisualEffectType('none')).toBe('none');
+
+    // Fast lyrics cadence yields noticeably higher speedEnergy & triggers fast passage flag
+    const fastDoc: LyricsDocument = {
+      ...sampleLrclibDoc,
+      syncLevel: 'word',
+      lines: [
+        {
+          index: 0,
+          text: 'One two three four',
+          startTimeMs: 1000,
+          endTimeMs: 1960,
+          words: [
+            {text: 'One', startTimeMs: 1000, endTimeMs: 1220},
+            {text: 'two', startTimeMs: 1220, endTimeMs: 1460},
+            {text: 'three', startTimeMs: 1460, endTimeMs: 1700},
+            {text: 'four', startTimeMs: 1700, endTimeMs: 1960},
+          ],
+        },
+      ],
+    };
+    const fastCadence = computeLyricsCadence(
+      fastDoc,
+      {
+        lineIndex: 0,
+        wordIndex: 1,
+        syllableIndex: 0,
+        phonemeIndex: 0,
+        lineProgress: 0.3,
+        wordProgress: 0.5,
+        syllableProgress: 0.5,
+        phonemeProgress: 0,
+      },
+      true,
+      1,
+    );
+    expect(fastCadence.isFastPassage).toBe(true);
+    expect(fastCadence.speedEnergy).toBeGreaterThan(0.8);
+
+    const pausedCadence = computeLyricsCadence(fastDoc, {
+      lineIndex: 0,
+      wordIndex: 1,
+      syllableIndex: 0,
+      phonemeIndex: 0,
+      lineProgress: 0.3,
+      wordProgress: 0.5,
+      syllableProgress: 0.5,
+      phonemeProgress: 0,
+    }, false);
+    expect(pausedCadence.speedEnergy).toBeLessThan(0.2);
+
+    // ThemeStudio removes legacy options and renders live preview + Moving Grid / None
+    let themeTree: renderer.ReactTestRenderer | null = null;
+    try {
+      act(() => {
+        themeTree = renderer.create(React.createElement(ThemeStudioScreen));
+      });
+      const themeTexts = () =>
+        themeTree!.root.findAllByType('Text' as any).map(n => extractText(n.children));
+      expect(themeTexts()).toContain('None');
+      expect(themeTexts()).toContain('Moving Grid Lines');
+      expect(themeTexts()).toContain('Fluid Gradient Flow');
+      expect(themeTexts()).toContain('Solid Color Panels');
+      expect(themeTexts()).not.toContain('Aurora');
+      expect(themeTexts()).not.toContain('Floating Particles');
+      expect(themeTexts()).not.toContain('Gradient Waves');
+
+      const gridChip = themeTree!.root
+        .findAllByType(Pressable)
+        .find(n => n.props.testID === 'theme-effect-moving_grid');
+      expect(gridChip).toBeTruthy();
+      act(() => gridChip!.props.onPress());
+      expect(useSettingsStore.getState().visualEffects.effectType).toBe('moving_grid');
+      expect(themeTree!.root.findByProps({testID: 'music-effects-card-moving_grid'})).toBeTruthy();
+    } finally {
+      if (themeTree) act(() => themeTree!.unmount());
+    }
+
+    // Both Dashboard LyricsWidget Card AND FullScreenLyricsScreen render the active 70/30 effect
+    useLyricsStore.getState().setDocument(fastDoc, 'word');
+    const mockNav = {goBack: jest.fn(), navigate: jest.fn()} as any;
+    const mockRoute = {key: 'FullScreenLyrics', name: 'FullScreenLyrics'} as any;
+    let cardTree: renderer.ReactTestRenderer | null = null;
+    let fsTree: renderer.ReactTestRenderer | null = null;
+    try {
+      act(() => {
+        cardTree = renderer.create(React.createElement(LyricsWidget, {onOpenFullScreen: jest.fn()}));
+        fsTree = renderer.create(
+          React.createElement(FullScreenLyricsScreen, {navigation: mockNav, route: mockRoute}),
+        );
+      });
+      expect(cardTree!.root.findByProps({testID: 'music-effects-card-moving_grid'})).toBeTruthy();
+      expect(fsTree!.root.findByProps({testID: 'music-effects-fullscreen-moving_grid'})).toBeTruthy();
+
+      // Switching to 'none' cleanly removes both backgrounds
+      act(() => {
+        useSettingsStore.getState().updateVisualEffects({effectType: 'none', enabled: false});
+      });
+      expect(
+        cardTree!.root.findAllByProps({testID: 'music-effects-card-moving_grid'}),
+      ).toHaveLength(0);
+      expect(
+        fsTree!.root.findAllByProps({testID: 'music-effects-fullscreen-moving_grid'}),
+      ).toHaveLength(0);
+    } finally {
+      if (cardTree) act(() => cardTree!.unmount());
+      if (fsTree) act(() => fsTree!.unmount());
+      useSettingsStore.getState().updateVisualEffects({effectType: 'fluid_flow', enabled: true});
     }
   });
 });

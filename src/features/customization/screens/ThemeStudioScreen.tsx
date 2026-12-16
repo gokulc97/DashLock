@@ -3,27 +3,22 @@ import {Pressable, ScrollView, StyleSheet, Switch, Text, View} from 'react-nativ
 import {useSettingsStore} from '@/app/store/useSettingsStore';
 import {useTheme} from '@/core/theme/ThemeContext';
 import {radii, spacing} from '@/core/theme/tokens';
-import {ThemeMode, VisualEffectType} from '@/core/types';
-import {LYRICS_FONT_OPTIONS} from '@/features/lyrics/synchronization/lyricsFontResolver';
+import {ThemeMode} from '@/core/types';
+import {
+  LYRICS_FONT_OPTIONS,
+  resolveLyricsFontFamily,
+} from '@/features/lyrics/synchronization/lyricsFontResolver';
+import {MusicVisualEffectsLayer} from '@/features/standby/components/MusicVisualEffectsLayer';
+import {
+  normalizeVisualEffectType,
+  VISUAL_EFFECT_OPTIONS,
+} from '@/features/standby/utils/lyricsEnergy';
 
 const ACCENTS = ['#FF5E7E', '#5EEAD4', '#38BDF8', '#F59E0B', '#A78BFA', '#22C55E'];
 const THEMES: Array<{id: ThemeMode; label: string}> = [
   {id: 'amoled', label: 'AMOLED Black'},
   {id: 'dark', label: 'Dark'},
   {id: 'light', label: 'Light'},
-];
-
-const EFFECTS: Array<{id: VisualEffectType; label: string}> = [
-  {id: 'aurora', label: 'Aurora'},
-  {id: 'floating_particles', label: 'Floating Particles'},
-  {id: 'gradient_waves', label: 'Gradient Waves'},
-  {id: 'gradient_blobs', label: 'Gradient Blobs'},
-  {id: 'music_reactive_glow', label: 'Reactive Glow'},
-  {id: 'soft_pulses', label: 'Soft Pulses'},
-  {id: 'dynamic_album_bg', label: 'Album Color BG'},
-  {id: 'dust_particles', label: 'Dust Particles'},
-  {id: 'minimal_ambient', label: 'Minimal Ambient'},
-  {id: 'none', label: 'None'},
 ];
 
 export const ThemeStudioScreen: React.FC = () => {
@@ -35,6 +30,15 @@ export const ThemeStudioScreen: React.FC = () => {
   const updateSettings = useSettingsStore(s => s.updateSettings);
   const updateLyricsStyle = useSettingsStore(s => s.updateLyricsStyle);
   const updateVisualEffects = useSettingsStore(s => s.updateVisualEffects);
+
+  const activeEffectType = normalizeVisualEffectType(visualEffects.effectType);
+  const activeOption =
+    VISUAL_EFFECT_OPTIONS.find(o => o.id === activeEffectType) ?? VISUAL_EFFECT_OPTIONS[0]!;
+  const previewFont = resolveLyricsFontFamily(
+    lyricsStyle.fontFamily,
+    'Under the moonlight',
+    'en',
+  );
 
   return (
     <ScrollView
@@ -83,13 +87,60 @@ export const ThemeStudioScreen: React.FC = () => {
         ))}
       </View>
 
-      <Text style={[styles.section, {color: theme.textMuted}]}>MUSIC VISUAL EFFECTS</Text>
+      <Text style={[styles.section, {color: theme.textMuted}]}>MUSIC VISUAL EFFECTS (70% BLACK · 30% COLOR)</Text>
+      <View
+        style={[
+          styles.effectPreviewCard,
+          {
+            backgroundColor: activeEffectType === 'none' ? theme.surface : '#000000',
+            borderColor: theme.cardBorder,
+          },
+        ]}>
+        <MusicVisualEffectsLayer
+          variant="card"
+          previewEffectType={activeEffectType}
+          forceEnable={visualEffects.enabled && activeEffectType !== 'none'}
+        />
+        <View style={styles.effectPreviewOverlay}>
+          <Text style={{color: theme.accent, fontSize: 10, fontWeight: '900', letterSpacing: 1.1}}>
+            LIVE PREVIEW · {activeOption.badge}
+          </Text>
+          <Text
+            style={{
+              color: '#FFFFFF',
+              fontSize: 18,
+              fontFamily: previewFont,
+              fontWeight: previewFont === 'Poppins-Bold' || previewFont === 'Raybees-Regular' ? 'normal' : '800',
+              textAlign: 'center',
+            }}>
+            Under the moonlight
+          </Text>
+          <Text style={{color: 'rgba(255,255,255,0.62)', fontSize: 11, textAlign: 'center'}}>
+            {activeOption.desc}
+          </Text>
+        </View>
+      </View>
+
       <View style={[styles.card, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
         <View style={styles.switchRow}>
           <Text style={{color: theme.textPrimary, fontWeight: '700'}}>Enable Visual Effects</Text>
           <Switch
             value={visualEffects.enabled}
             onValueChange={v => updateVisualEffects({enabled: v})}
+          />
+        </View>
+        <View style={styles.switchRow}>
+          <Text style={{color: theme.textPrimary, fontWeight: '700'}}>Dashboard Lyrics Card Effect</Text>
+          <Switch
+            value={visualEffects.showOnLyricsCard !== false}
+            onValueChange={v => updateVisualEffects({showOnLyricsCard: v})}
+          />
+        </View>
+        <View style={styles.switchRow}>
+          <Text style={{color: theme.textPrimary, fontWeight: '700'}}>React to Fast Lyrics Speed</Text>
+          <Switch
+            value={visualEffects.reactToLyricsSpeed !== false}
+            onValueChange={v => updateVisualEffects({reactToLyricsSpeed: v})}
           />
         </View>
         <View style={styles.switchRow}>
@@ -100,14 +151,7 @@ export const ThemeStudioScreen: React.FC = () => {
           />
         </View>
         <View style={styles.switchRow}>
-          <Text style={{color: theme.textPrimary, fontWeight: '700'}}>AMOLED Optimization</Text>
-          <Switch
-            value={visualEffects.amoledOptimized}
-            onValueChange={v => updateVisualEffects({amoledOptimized: v})}
-          />
-        </View>
-        <View style={styles.switchRow}>
-          <Text style={{color: theme.textPrimary, fontWeight: '700'}}>Performance Mode (Fewer Particles)</Text>
+          <Text style={{color: theme.textPrimary, fontWeight: '700'}}>Performance Mode (Reduced Layers)</Text>
           <Switch
             value={visualEffects.performanceMode}
             onValueChange={v => updateVisualEffects({performanceMode: v})}
@@ -115,19 +159,19 @@ export const ThemeStudioScreen: React.FC = () => {
         </View>
         <View style={styles.switchRow}>
           <Text style={{color: theme.textPrimary, fontWeight: '700'}}>
-            Glow Intensity: {Math.round(visualEffects.glowIntensity * 100)}%
+            Color Mix Intensity: {Math.round(visualEffects.colorIntensity * 100)}%
           </Text>
           <View style={styles.row}>
             <Pressable
               onPress={() =>
-                updateVisualEffects({glowIntensity: Math.max(0.1, Number((visualEffects.glowIntensity - 0.15).toFixed(2)))})
+                updateVisualEffects({colorIntensity: Math.max(0.2, Number((visualEffects.colorIntensity - 0.15).toFixed(2)))})
               }
               style={[styles.stepBtn, {backgroundColor: theme.surfaceElevated}]}>
               <Text style={{color: theme.textPrimary, fontWeight: '800'}}>-</Text>
             </Pressable>
             <Pressable
               onPress={() =>
-                updateVisualEffects({glowIntensity: Math.min(1, Number((visualEffects.glowIntensity + 0.15).toFixed(2)))})
+                updateVisualEffects({colorIntensity: Math.min(1, Number((visualEffects.colorIntensity + 0.15).toFixed(2)))})
               }
               style={[styles.stepBtn, {backgroundColor: theme.surfaceElevated}]}>
               <Text style={{color: theme.textPrimary, fontWeight: '800'}}>+</Text>
@@ -137,17 +181,23 @@ export const ThemeStudioScreen: React.FC = () => {
       </View>
 
       <View style={styles.row}>
-        {EFFECTS.map(ef => {
-          const active = visualEffects.effectType === ef.id;
+        {VISUAL_EFFECT_OPTIONS.map(ef => {
+          const active = activeEffectType === ef.id;
           return (
             <Pressable
               key={ef.id}
-              onPress={() => updateVisualEffects({effectType: ef.id})}
+              testID={`theme-effect-${ef.id}`}
+              accessibilityRole="button"
+              accessibilityLabel={`Visual Effect ${ef.label}`}
+              onPress={() => updateVisualEffects({effectType: ef.id, enabled: ef.id !== 'none'})}
               style={[
                 styles.chip,
-                {backgroundColor: active ? theme.accent : theme.surface, borderColor: theme.cardBorder},
+                {
+                  backgroundColor: active ? theme.accent : theme.surface,
+                  borderColor: active ? theme.accent : theme.cardBorder,
+                },
               ]}>
-              <Text style={{color: active ? '#FFFFFF' : theme.textPrimary, fontSize: 12, fontWeight: '700'}}>
+              <Text style={{color: active ? '#FFFFFF' : theme.textPrimary, fontSize: 12, fontWeight: '800'}}>
                 {ef.label}
               </Text>
             </Pressable>
@@ -242,6 +292,19 @@ const styles = StyleSheet.create({
   row: {flexDirection: 'row', gap: 10, flexWrap: 'wrap'},
   chip: {borderWidth: 1, borderRadius: radii.pill, paddingHorizontal: 14, paddingVertical: 10},
   fontChip: {borderWidth: 1, borderRadius: radii.pill, paddingHorizontal: 12, paddingVertical: 8},
+  effectPreviewCard: {
+    height: 116,
+    borderWidth: 1,
+    borderRadius: radii.md,
+    overflow: 'hidden',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  effectPreviewOverlay: {
+    paddingHorizontal: spacing.md,
+    alignItems: 'center',
+    gap: 4,
+  },
   swatch: {width: 40, height: 40, borderRadius: 20},
   card: {borderWidth: 1, borderRadius: radii.md, padding: spacing.md, gap: 14},
   switchRow: {flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center'},

@@ -12,6 +12,10 @@ import {
 } from '../synchronization/lyricsColorResolver';
 import {LYRICS_FONT_OPTIONS} from '../synchronization/lyricsFontResolver';
 import {
+  normalizeVisualEffectType,
+  VISUAL_EFFECT_OPTIONS,
+} from '@/features/standby/utils/lyricsEnergy';
+import {
   FullScreenPresentationStyle,
   normalizeFullScreenStyle,
 } from '../synchronization/lyricsModeController';
@@ -58,11 +62,14 @@ export const LyricsAnimationStudioScreen: React.FC = () => {
   const presentation = useSettingsStore(s => s.lyricsPresentation);
   const displayMode = useSettingsStore(s => s.lyricsDisplayMode);
   const lyricsStyle = useSettingsStore(s => s.lyricsStyle);
+  const visualEffects = useSettingsStore(s => s.visualEffects);
   const syncOffsetMs = useSettingsStore(s => s.lyricsSyncOffsetMs);
   const updateSettings = useSettingsStore(s => s.updateSettings);
   const updateLyricsStyle = useSettingsStore(s => s.updateLyricsStyle);
+  const updateVisualEffects = useSettingsStore(s => s.updateVisualEffects);
 
   const effectivePresentation = normalizeFullScreenStyle(presentation);
+  const activeEffectType = normalizeVisualEffectType(visualEffects.effectType);
   const labels = MODE_COLOR_LABELS[displayMode];
   const resolvedColors = resolveLyricsColorsForMode(
     lyricsStyle,
@@ -232,6 +239,44 @@ export const LyricsAnimationStudioScreen: React.FC = () => {
           </View>
         </View>
 
+        <View style={styles.swatchSection}>
+          <Text style={[styles.swatchLabel, {color: theme.textPrimary}]}>
+            BACKGROUND EFFECT (70% BLACK · 30% COLOR)
+          </Text>
+          <Text style={{color: theme.textSecondary, fontSize: 11}}>
+            Applies to Full Lyrics & Dashboard Lyrics Card background, reacting to fast words.
+          </Text>
+          <View style={styles.row}>
+            {VISUAL_EFFECT_OPTIONS.map(ef => {
+              const selected = activeEffectType === ef.id;
+              return (
+                <Pressable
+                  key={ef.id}
+                  testID={`studio-effect-${ef.id}`}
+                  onPress={() =>
+                    updateVisualEffects({effectType: ef.id, enabled: ef.id !== 'none'})
+                  }
+                  style={[
+                    styles.fontChip,
+                    {
+                      backgroundColor: selected ? theme.accent : theme.surfaceElevated,
+                      borderColor: selected ? theme.accent : theme.cardBorder,
+                    },
+                  ]}>
+                  <Text
+                    style={{
+                      color: selected ? '#FFFFFF' : theme.textPrimary,
+                      fontSize: 11,
+                      fontWeight: '800',
+                    }}>
+                    {ef.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+
         <View style={styles.switchRow}>
           <Text style={{color: theme.textPrimary, fontWeight: '700'}}>
             Transition Speed: {lyricsStyle.scrollSpeedMs}ms
@@ -250,6 +295,44 @@ export const LyricsAnimationStudioScreen: React.FC = () => {
           </View>
         </View>
 
+        <View style={styles.swatchSection}>
+          <Text style={[styles.swatchLabel, {color: theme.textPrimary}]}>
+            BACKGROUND EFFECT (70% BLACK · 30% COLOR)
+          </Text>
+          <Text style={{color: theme.textSecondary, fontSize: 11}}>
+            Applies to Full Lyrics & Dashboard Lyrics Card background, reacting to fast words.
+          </Text>
+          <View style={styles.row}>
+            {VISUAL_EFFECT_OPTIONS.map(ef => {
+              const selected = activeEffectType === ef.id;
+              return (
+                <Pressable
+                  key={ef.id}
+                  testID={`studio-effect-${ef.id}`}
+                  onPress={() =>
+                    updateVisualEffects({effectType: ef.id, enabled: ef.id !== 'none'})
+                  }
+                  style={[
+                    styles.fontChip,
+                    {
+                      backgroundColor: selected ? theme.accent : theme.surfaceElevated,
+                      borderColor: selected ? theme.accent : theme.cardBorder,
+                    },
+                  ]}>
+                  <Text
+                    style={{
+                      color: selected ? '#FFFFFF' : theme.textPrimary,
+                      fontSize: 11,
+                      fontWeight: '800',
+                    }}>
+                    {ef.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+
         <View style={styles.switchRow}>
           <Text style={{color: theme.textPrimary, fontWeight: '700'}}>
             Sync Offset: {syncOffsetMs >= 0 ? `+${syncOffsetMs}` : syncOffsetMs}ms
@@ -265,6 +348,44 @@ export const LyricsAnimationStudioScreen: React.FC = () => {
               style={[styles.stepBtn, {backgroundColor: theme.surfaceElevated}]}>
               <Text style={{color: theme.textPrimary, fontWeight: '800'}}>+150</Text>
             </Pressable>
+          </View>
+        </View>
+
+        <View style={styles.swatchSection}>
+          <Text style={[styles.swatchLabel, {color: theme.textPrimary}]}>
+            BACKGROUND EFFECT (70% BLACK · 30% COLOR)
+          </Text>
+          <Text style={{color: theme.textSecondary, fontSize: 11}}>
+            Applies to Full Lyrics & Dashboard Lyrics Card background, reacting to fast words.
+          </Text>
+          <View style={styles.row}>
+            {VISUAL_EFFECT_OPTIONS.map(ef => {
+              const selected = activeEffectType === ef.id;
+              return (
+                <Pressable
+                  key={ef.id}
+                  testID={`studio-effect-${ef.id}`}
+                  onPress={() =>
+                    updateVisualEffects({effectType: ef.id, enabled: ef.id !== 'none'})
+                  }
+                  style={[
+                    styles.fontChip,
+                    {
+                      backgroundColor: selected ? theme.accent : theme.surfaceElevated,
+                      borderColor: selected ? theme.accent : theme.cardBorder,
+                    },
+                  ]}>
+                  <Text
+                    style={{
+                      color: selected ? '#FFFFFF' : theme.textPrimary,
+                      fontSize: 11,
+                      fontWeight: '800',
+                    }}>
+                    {ef.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
           </View>
         </View>
 

@@ -98,7 +98,7 @@ export const FullScreenLyricsScreen: React.FC<Props> = ({navigation}) => {
         handleUserInteraction();
         return false;
       }}>
-      <MusicVisualEffectsLayer />
+      <MusicVisualEffectsLayer variant="fullscreen" />
 
       <View style={styles.lyricsCanvas}>
         <SynchronizedLyricsView

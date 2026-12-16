@@ -85,15 +85,12 @@ export interface LyricsStyleSettings {
 }
 
 export type VisualEffectType =
-  | 'floating_particles'
-  | 'gradient_waves'
-  | 'gradient_blobs'
-  | 'aurora'
-  | 'music_reactive_glow'
-  | 'soft_pulses'
-  | 'dynamic_album_bg'
-  | 'dust_particles'
-  | 'minimal_ambient'
+  | 'fluid_flow'
+  | 'moving_grid'
+  | 'solid_prism'
+  | 'chromatic_horizon'
+  | 'neon_scanlines'
+  | 'vector_lattice'
   | 'none';
 
 export interface VisualEffectsSettings {
@@ -109,4 +106,6 @@ export interface VisualEffectsSettings {
   backgroundOpacity: number; // 0..1
   amoledOptimized: boolean;
   performanceMode: boolean;
+  reactToLyricsSpeed?: boolean;
+  showOnLyricsCard?: boolean;
 }
