@@ -233,9 +233,13 @@ class KaraokeLineView(context: Context) : View(context) {
 
         val livePosMs = computeLivePositionMs()
         for (rowIdx in 0 until layout.lineCount) {
-            drawActiveRow(canvas, layout, rowIdx, livePosMs)
+            drawActiveRow(canvas, layout, rowIdx, livePosMs, layout.lineCount)
         }
 
+        // Guarantee paint alpha never stays tinted by a partial/inactive draw
+        textPaint.shader = null
+        textPaint.clearShadowLayer()
+        textPaint.color = Color.WHITE
         canvas.restore()
 
         if (isActiveLine && isPlaying) {
@@ -243,28 +247,33 @@ class KaraokeLineView(context: Context) : View(context) {
         }
     }
 
-    private fun drawActiveRow(canvas: Canvas, layout: StaticLayout, rowIdx: Int, livePosMs: Double) {
+    private fun drawActiveRow(
+        canvas: Canvas,
+        layout: StaticLayout,
+        rowIdx: Int,
+        livePosMs: Double,
+        totalRows: Int
+    ) {
         val rowStartChar = layout.getLineStart(rowIdx)
         val rowEndChar = layout.getLineVisibleEnd(rowIdx)
         val rowLeft = layout.getLineLeft(rowIdx)
         val rowRight = layout.getLineRight(rowIdx)
         val rowTop = layout.getLineTop(rowIdx).toFloat()
         val rowBottom = layout.getLineBottom(rowIdx).toFloat()
+        val padY = KaraokeTextLayoutHelper.verticalGlowPadPx().toFloat()
+        val clipTop = if (rowIdx == 0) rowTop - padY else rowTop
+        val clipBottom = if (rowIdx == totalRows - 1) rowBottom + padY else rowBottom
         val rowSpan = rowRight - rowLeft
 
         if (rowSpan <= 0.5f || rowEndChar <= rowStartChar) return
 
-        stopCount = 0
-        var glowClipLeft = Float.POSITIVE_INFINITY
-        var glowClipRight = Float.NEGATIVE_INFINITY
-        val featherPx = PixelUtil.toPixelFromDIP(8f)
-
         val rowSpans = syllables.filter { it.endChar > rowStartChar && it.startChar < rowEndChar }
         if (rowSpans.isEmpty()) {
             textPaint.shader = null
+            textPaint.clearShadowLayer()
             textPaint.color = activeColor
             canvas.save()
-            canvas.clipRect(0f, rowTop - 2f, width.toFloat(), rowBottom + 2f)
+            canvas.clipRect(0f, clipTop, width.toFloat(), clipBottom)
             layout.draw(canvas)
             canvas.restore()
             return
@@ -289,6 +298,35 @@ class KaraokeLineView(context: Context) : View(context) {
                 endMs = sp.endMs
             )
         }.sortedBy { it.xStart }
+
+        // Fast path: all segments in this row are completed -> draw solid full bright white (never dim!)
+        if (visualSpans.all { livePosMs >= it.endMs }) {
+            textPaint.shader = null
+            textPaint.clearShadowLayer()
+            textPaint.color = activeColor
+            canvas.save()
+            canvas.clipRect(0f, clipTop, width.toFloat(), clipBottom)
+            layout.draw(canvas)
+            canvas.restore()
+            return
+        }
+
+        // Fast path: all segments in this row are upcoming -> draw solid upcoming dim grey
+        if (visualSpans.all { livePosMs < it.startMs }) {
+            textPaint.shader = null
+            textPaint.clearShadowLayer()
+            textPaint.color = upcomingColor
+            canvas.save()
+            canvas.clipRect(0f, clipTop, width.toFloat(), clipBottom)
+            layout.draw(canvas)
+            canvas.restore()
+            return
+        }
+
+        stopCount = 0
+        var glowClipLeft = Float.POSITIVE_INFINITY
+        var glowClipRight = Float.NEGATIVE_INFINITY
+        val featherPx = PixelUtil.toPixelFromDIP(8f)
 
         val firstSpan = visualSpans.first()
         val firstColor = evalCumulativeColor(firstSpan.startMs, livePosMs)
@@ -373,31 +411,27 @@ class KaraokeLineView(context: Context) : View(context) {
         if (glowClipRight > glowClipLeft) {
             val glowRadius = PixelUtil.toPixelFromDIP(9f)
             val glowPadX = PixelUtil.toPixelFromDIP(4f)
-            val glowPadY = KaraokeTextLayoutHelper.verticalGlowPadPx().toFloat()
 
             canvas.save()
-            canvas.clipRect(glowClipLeft - glowPadX, rowTop - glowPadY, glowClipRight + glowPadX, rowBottom + glowPadY)
-            val savedShader = textPaint.shader
-            val savedColor = textPaint.color
+            canvas.clipRect(glowClipLeft - glowPadX, rowTop - padY, glowClipRight + glowPadX, rowBottom + padY)
             textPaint.shader = null
             textPaint.color = ColorUtils.setAlphaComponent(activeColor, 110)
             textPaint.setShadowLayer(glowRadius, 0f, 0f, glowColor)
             layout.draw(canvas)
             textPaint.clearShadowLayer()
-            textPaint.shader = savedShader
-            textPaint.color = savedColor
             canvas.restore()
         }
 
-        // Pass 2: Crisp intact glyph run rendered once with smooth horizontal cumulative gradient shader
+        // Pass 2: Reset paint color to opaque WHITE (alpha = 255) so LinearGradient alpha is NEVER attenuated!
         textPaint.clearShadowLayer()
+        textPaint.color = Color.WHITE
         textPaint.shader = LinearGradient(
             rowLeft, 0f, rowRight, 0f,
             colors, positions, Shader.TileMode.CLAMP
         )
 
         canvas.save()
-        canvas.clipRect(0f, rowTop - 2f, width.toFloat(), rowBottom + 2f)
+        canvas.clipRect(0f, clipTop, width.toFloat(), clipBottom)
         layout.draw(canvas)
         canvas.restore()
         textPaint.shader = null
@@ -414,15 +448,16 @@ class KaraokeLineView(context: Context) : View(context) {
         }
         val prev = if (stopCount > 0) stopPositions[stopCount - 1] else 0f
         val clamped = rawFraction.coerceIn(prev, 1f)
-        if (stopCount > 0 && kotlin.math.abs(clamped - prev) < 0.0001f) {
-            // Update slightly separated stop to avoid zero-delta redundant clutter if identical pos
-            stopPositions[stopCount] = clamped
-            stopColors[stopCount] = color
-            stopCount++
-        } else {
-            stopPositions[stopCount] = clamped
-            stopColors[stopCount] = color
-            stopCount++
+        if (
+            stopCount >= 2 &&
+            kotlin.math.abs(clamped - prev) < 0.0001f &&
+            kotlin.math.abs(prev - stopPositions[stopCount - 2]) < 0.0001f
+        ) {
+            stopColors[stopCount - 1] = color
+            return
         }
+        stopPositions[stopCount] = clamped
+        stopColors[stopCount] = color
+        stopCount++
     }
 }
