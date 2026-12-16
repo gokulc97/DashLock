@@ -4,6 +4,7 @@ import {useSettingsStore} from '@/app/store/useSettingsStore';
 import {useTheme} from '@/core/theme/ThemeContext';
 import {radii, spacing} from '@/core/theme/tokens';
 import {ThemeMode, VisualEffectType} from '@/core/types';
+import {LYRICS_FONT_OPTIONS} from '@/features/lyrics/synchronization/lyricsFontResolver';
 
 const ACCENTS = ['#FF5E7E', '#5EEAD4', '#38BDF8', '#F59E0B', '#A78BFA', '#22C55E'];
 const THEMES: Array<{id: ThemeMode; label: string}> = [
@@ -156,6 +157,45 @@ export const ThemeStudioScreen: React.FC = () => {
 
       <Text style={[styles.section, {color: theme.textMuted}]}>LYRICS TYPOGRAPHY</Text>
       <View style={[styles.card, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
+        <View style={{gap: 6}}>
+          <Text style={{color: theme.textPrimary, fontWeight: '800', fontSize: 12}}>
+            Lyrics Font
+          </Text>
+          <Text style={{color: theme.textSecondary, fontSize: 11}}>
+            Poppins is default; Raybees & Poppins apply globally to English lyrics only.
+          </Text>
+          <View style={styles.row}>
+            {LYRICS_FONT_OPTIONS.map(opt => {
+              const selected = (lyricsStyle.fontFamily ?? 'poppins') === opt.id;
+              return (
+                <Pressable
+                  key={opt.id}
+                  testID={`theme-font-${opt.id}`}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Theme Lyrics Font ${opt.label}`}
+                  onPress={() => updateLyricsStyle({fontFamily: opt.id})}
+                  style={[
+                    styles.fontChip,
+                    {
+                      backgroundColor: selected ? theme.accent : theme.surfaceElevated,
+                      borderColor: selected ? theme.accent : theme.cardBorder,
+                    },
+                  ]}>
+                  <Text
+                    style={{
+                      color: selected ? '#FFFFFF' : theme.textPrimary,
+                      fontSize: 12,
+                      fontWeight: opt.nativeFontName ? 'normal' : '700',
+                      fontFamily: opt.nativeFontName,
+                    }}>
+                    {opt.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+
         <View style={styles.switchRow}>
           <Text style={{color: theme.textPrimary, fontWeight: '700'}}>
             Font Size: {lyricsStyle.fontSize}px
@@ -201,6 +241,7 @@ const styles = StyleSheet.create({
   section: {fontSize: 11, fontWeight: '800', letterSpacing: 1.2, marginTop: 6},
   row: {flexDirection: 'row', gap: 10, flexWrap: 'wrap'},
   chip: {borderWidth: 1, borderRadius: radii.pill, paddingHorizontal: 14, paddingVertical: 10},
+  fontChip: {borderWidth: 1, borderRadius: radii.pill, paddingHorizontal: 12, paddingVertical: 8},
   swatch: {width: 40, height: 40, borderRadius: 20},
   card: {borderWidth: 1, borderRadius: radii.md, padding: spacing.md, gap: 14},
   switchRow: {flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center'},

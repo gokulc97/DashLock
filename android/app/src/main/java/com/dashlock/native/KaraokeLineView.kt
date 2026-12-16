@@ -77,6 +77,7 @@ class KaraokeLineView(context: Context) : View(context) {
     }
 
     init {
+        KaraokeTextLayoutHelper.init(context)
         setWillNotDraw(false)
     }
 

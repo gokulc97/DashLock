@@ -3,7 +3,7 @@ import {DashboardProfile, LyricsStyleSettings} from '@/core/types';
 export const DEFAULT_LYRICS_STYLE: LyricsStyleSettings = {
   fontSize: 28,
   lineSpacing: 1.35,
-  fontFamily: 'system',
+  fontFamily: 'poppins',
   activeSyllableColor: '#FF5E7E',
   activeWordColor: '#FFFFFF',
   completedSyllableColor: '#E2E8F0',

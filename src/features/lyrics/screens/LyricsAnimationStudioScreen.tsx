@@ -10,6 +10,7 @@ import {
   MODE_COLOR_LABELS,
   resolveLyricsColorsForMode,
 } from '../synchronization/lyricsColorResolver';
+import {LYRICS_FONT_OPTIONS} from '../synchronization/lyricsFontResolver';
 import {
   FullScreenPresentationStyle,
   normalizeFullScreenStyle,
@@ -194,6 +195,43 @@ export const LyricsAnimationStudioScreen: React.FC = () => {
 
       <Text style={[styles.section, {color: theme.textMuted}]}>TIMING & TYPOGRAPHY</Text>
       <View style={[styles.card, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
+        <View style={styles.swatchSection}>
+          <Text style={[styles.swatchLabel, {color: theme.textPrimary}]}>LYRICS FONT</Text>
+          <Text style={{color: theme.textSecondary, fontSize: 11}}>
+            Poppins is default; Poppins and Raybees apply globally to English lyrics only.
+          </Text>
+          <View style={styles.row}>
+            {LYRICS_FONT_OPTIONS.map(opt => {
+              const selected = (lyricsStyle.fontFamily ?? 'poppins') === opt.id;
+              return (
+                <Pressable
+                  key={opt.id}
+                  testID={`studio-font-${opt.id}`}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Lyrics Font ${opt.label}`}
+                  onPress={() => updateLyricsStyle({fontFamily: opt.id})}
+                  style={[
+                    styles.fontChip,
+                    {
+                      backgroundColor: selected ? theme.accent : theme.surfaceElevated,
+                      borderColor: selected ? theme.accent : theme.cardBorder,
+                    },
+                  ]}>
+                  <Text
+                    style={{
+                      color: selected ? '#FFFFFF' : theme.textPrimary,
+                      fontSize: 12,
+                      fontWeight: opt.nativeFontName ? 'normal' : '700',
+                      fontFamily: opt.nativeFontName,
+                    }}>
+                    {opt.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+
         <View style={styles.switchRow}>
           <Text style={{color: theme.textPrimary, fontWeight: '700'}}>
             Transition Speed: {lyricsStyle.scrollSpeedMs}ms
@@ -269,6 +307,12 @@ const styles = StyleSheet.create({
   row: {flexDirection: 'row', gap: 10, flexWrap: 'wrap'},
   swatch: {width: 36, height: 36, borderRadius: 18},
   completedSwatch: {alignItems: 'center', justifyContent: 'center'},
+  fontChip: {
+    borderWidth: 1,
+    borderRadius: radii.pill,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+  },
   card: {borderWidth: 1, borderRadius: radii.md, padding: spacing.md, gap: 14},
   switchRow: {flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center'},
   stepBtn: {paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8},

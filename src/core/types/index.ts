@@ -66,10 +66,12 @@ export interface ModeLyricsColors {
   completedColor?: string;
 }
 
+export type LyricsFontFamily = 'poppins' | 'raybees' | 'system' | 'serif' | 'mono';
+
 export interface LyricsStyleSettings {
   fontSize: number;
   lineSpacing: number;
-  fontFamily: 'system' | 'serif' | 'mono';
+  fontFamily: LyricsFontFamily;
   activeSyllableColor: string;
   activeWordColor: string;
   completedSyllableColor: string;

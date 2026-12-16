@@ -11,6 +11,7 @@ class DashLockPackage : ReactPackage {
     }
 
     override fun createViewManagers(reactContext: ReactApplicationContext): List<ViewManager<*, *>> {
+        KaraokeTextLayoutHelper.init(reactContext)
         return listOf(KaraokeLineViewManager())
     }
 }

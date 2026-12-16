@@ -12,6 +12,10 @@ import {
 } from '@/core/types';
 import {ActiveSyncState, LyricLine, LyricsDocument} from '../models/lyrics';
 import {resolveLyricsColorsForMode} from '../synchronization/lyricsColorResolver';
+import {
+  isCustomBundledLyricsFont,
+  resolveLyricsFontFamily,
+} from '../synchronization/lyricsFontResolver';
 import {resolveLyricsHierarchyForDisplay} from '../synchronization/lyricsHierarchyResolver';
 import {ActiveWordSpotlightView} from './ActiveWordSpotlightView';
 import {isNativeKaraokeViewAvailable, KaraokeLineText} from './KaraokeLineText';
@@ -38,7 +42,7 @@ interface AnimatedLyricLineProps {
   styleSettings: LyricsStyleSettings;
   presentation: LyricsPresentationStyle;
   fontSize: number;
-  fontFamily?: string;
+  docLanguage?: string;
   isLightTheme: boolean;
   mutedColor: string;
   accentColor: string;
@@ -62,7 +66,7 @@ const AnimatedLyricLineInner: React.FC<AnimatedLyricLineProps> = ({
   styleSettings,
   presentation,
   fontSize,
-  fontFamily,
+  docLanguage,
   isLightTheme,
   mutedColor,
   accentColor,
@@ -101,6 +105,12 @@ const AnimatedLyricLineInner: React.FC<AnimatedLyricLineProps> = ({
   const pastLineColor = resolvedColors.completedColor;
   const upcomingLineColor = resolvedColors.upcomingColor;
   const lineGlowColor = resolvedColors.glowColor;
+  const lineFontFamily = resolveLyricsFontFamily(
+    styleSettings.fontFamily,
+    line.text,
+    docLanguage,
+  );
+  const useCustomAssetFont = isCustomBundledLyricsFont(lineFontFamily);
 
   return (
     <Animated.View
@@ -127,7 +137,7 @@ const AnimatedLyricLineInner: React.FC<AnimatedLyricLineProps> = ({
           isActive={isActive}
           isPast={isPast}
           fontSize={fontSize}
-          fontFamily={fontFamily}
+          fontFamily={lineFontFamily}
           lineSpacing={styleSettings.lineSpacing}
           textAlign={styleSettings.textAlign}
           enableGlow={enableGlow}
@@ -172,7 +182,7 @@ const AnimatedLyricLineInner: React.FC<AnimatedLyricLineProps> = ({
                 currentPositionMs={fallbackPositionMs}
                 isLightTheme={isLightTheme}
                 fontSize={fontSize}
-                fontFamily={fontFamily}
+                fontFamily={lineFontFamily}
                 enableGlow={enableGlow}
                 activeColorOverride={resolvedColors.activeColor}
                 completedColorOverride={resolvedColors.completedColor}
@@ -186,8 +196,8 @@ const AnimatedLyricLineInner: React.FC<AnimatedLyricLineProps> = ({
         <Text
           style={{
             fontSize,
-            fontFamily,
-            fontWeight: isActive ? '800' : '700',
+            fontFamily: lineFontFamily,
+            fontWeight: useCustomAssetFont ? 'normal' : isActive ? '800' : '700',
             color: isActive
               ? brightLineColor
               : isPast
@@ -221,7 +231,7 @@ const AnimatedLyricLine = React.memo(AnimatedLyricLineInner, (prev, next) => {
     prev.isActive !== next.isActive ||
     prev.isPast !== next.isPast ||
     prev.fontSize !== next.fontSize ||
-    prev.fontFamily !== next.fontFamily ||
+    prev.docLanguage !== next.docLanguage ||
     prev.presentation !== next.presentation ||
     prev.styleSettings !== next.styleSettings ||
     prev.isLightTheme !== next.isLightTheme ||
@@ -397,12 +407,6 @@ export const SynchronizedLyricsView: React.FC<SynchronizedLyricsViewProps> = ({
   }
 
   const fontSize = compact ? Math.max(17, styleSettings.fontSize - 7) : styleSettings.fontSize;
-  const fontFamily =
-    styleSettings.fontFamily === 'serif'
-      ? 'serif'
-      : styleSettings.fontFamily === 'mono'
-      ? 'monospace'
-      : undefined;
 
   const topPad = viewportHeight > 0 ? Math.max(20, Math.round(viewportHeight * 0.46)) : 32;
   const bottomPad = viewportHeight > 0 ? Math.max(40, Math.round(viewportHeight * 0.52)) : 48;
@@ -438,7 +442,7 @@ export const SynchronizedLyricsView: React.FC<SynchronizedLyricsViewProps> = ({
           styleSettings={styleSettings}
           presentation={presentation}
           fontSize={fontSize}
-          fontFamily={fontFamily}
+          docLanguage={activeDoc.language}
           isLightTheme={isLightTheme}
           mutedColor={theme.textMuted}
           accentColor={theme.accent}

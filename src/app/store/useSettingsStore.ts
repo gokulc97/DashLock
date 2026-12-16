@@ -73,9 +73,10 @@ interface PersistedSettings {
   customLyricsEndpoint: string;
   customLyricsApiKey: string;
   geniusApiToken: string;
+  lyricsFontDefaultedV1?: boolean;
 }
 
-const initialPersisted: PersistedSettings = readJsonStorage<PersistedSettings>(STORAGE_KEY, {
+const rawInitialPersisted: PersistedSettings = readJsonStorage<PersistedSettings>(STORAGE_KEY, {
   onboardingCompleted: false,
   standByEnabled: true,
   activationMode: 'charging_and_landscape',
@@ -115,7 +116,25 @@ const initialPersisted: PersistedSettings = readJsonStorage<PersistedSettings>(S
   customLyricsEndpoint: '',
   customLyricsApiKey: '',
   geniusApiToken: '',
+  lyricsFontDefaultedV1: true,
 });
+
+// Upgrade legacy saved 'system' font default once to Poppins, while keeping later explicit selections
+const initialPersisted: PersistedSettings =
+  !rawInitialPersisted.lyricsFontDefaultedV1 &&
+  rawInitialPersisted.lyricsStyle?.fontFamily === 'system'
+    ? {
+        ...rawInitialPersisted,
+        lyricsFontDefaultedV1: true,
+        lyricsStyle: {
+          ...rawInitialPersisted.lyricsStyle,
+          fontFamily: 'poppins',
+        },
+      }
+    : {
+        ...rawInitialPersisted,
+        lyricsFontDefaultedV1: true,
+      };
 
 interface SettingsStore extends PersistedSettings {
   updateSettings(patch: Partial<PersistedSettings>): void;
@@ -276,5 +295,6 @@ function extractPersisted(s: SettingsStore): PersistedSettings {
     customLyricsEndpoint: s.customLyricsEndpoint,
     customLyricsApiKey: s.customLyricsApiKey,
     geniusApiToken: s.geniusApiToken,
-  };
+  lyricsFontDefaultedV1: s.lyricsFontDefaultedV1 ?? true,
+};
 }

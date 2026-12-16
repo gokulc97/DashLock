@@ -1,17 +1,41 @@
 package com.dashlock.native
 
+import android.content.Context
+import android.content.res.AssetManager
 import android.graphics.Color
 import android.graphics.Typeface
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
 import com.facebook.react.uimanager.PixelUtil
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.ceil
 import kotlin.math.floor
 
 internal object KaraokeTextLayoutHelper {
 
     const val MAX_HIGHLIGHT_SCALE = 1.075f
+
+    @Volatile
+    private var appAssets: AssetManager? = null
+    private val customFontCache = ConcurrentHashMap<String, Typeface>()
+
+    fun init(context: Context) {
+        if (appAssets == null) {
+            appAssets = context.applicationContext?.assets ?: context.assets
+        }
+    }
+
+    private fun loadAssetTypeface(assetPath: String): Typeface? {
+        customFontCache[assetPath]?.let { return it }
+        val assets = appAssets ?: return null
+        return try {
+            val tf = Typeface.createFromAsset(assets, assetPath)
+            customFontCache.putIfAbsent(assetPath, tf) ?: tf
+        } catch (_: Exception) {
+            null
+        }
+    }
 
     fun effectiveWrapWidthPx(availWidthPx: Int): Int {
         return floor(availWidthPx.coerceAtLeast(1) / MAX_HIGHLIGHT_SCALE)
@@ -46,12 +70,17 @@ internal object KaraokeTextLayoutHelper {
     }
 
     fun buildTypeface(fontFamily: String?): Typeface {
-        val base = when (fontFamily?.lowercase()) {
-            "serif" -> Typeface.SERIF
-            "mono", "monospace" -> Typeface.MONOSPACE
-            else -> Typeface.DEFAULT
+        return when (fontFamily?.trim()?.lowercase()) {
+            "poppins", "poppins-bold" ->
+                loadAssetTypeface("fonts/Poppins-Bold.otf")
+                    ?: Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            "raybees", "raybees-regular" ->
+                loadAssetTypeface("fonts/Raybees-Regular.otf")
+                    ?: Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            "serif" -> Typeface.create(Typeface.SERIF, Typeface.BOLD)
+            "mono", "monospace" -> Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            else -> Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
-        return Typeface.create(base, Typeface.BOLD)
     }
 
     fun buildAlignment(textAlign: String?): Layout.Alignment {

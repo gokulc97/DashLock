@@ -43,6 +43,11 @@ import {
   buildLyricsProvenanceReport,
   getProviderCapabilitiesCatalog,
 } from '@/features/lyrics/services/lyricsProvenanceService';
+import {
+  isEnglishLyricsText,
+  resolveLyricsFontFamily,
+} from '@/features/lyrics/synchronization/lyricsFontResolver';
+import {DEFAULT_LYRICS_STYLE} from '@/core/constants/defaults';
 import {useLyricsEditorStore} from '@/features/lyrics/store/useLyricsEditorStore';
 import {switchLyricsDisplayMode} from '@/features/lyrics/synchronization/lyricsModeController';
 
@@ -663,6 +668,104 @@ describe('Lyrics Provenance, Info Page, Read-Only Preview & 4-Level Hierarchical
       expect(convertedTexts.some(t => t.includes('"confidence": 0'))).toBe(true);
     } finally {
       if (tree) act(() => tree!.unmount());
+    }
+  });
+
+  it('defaults to Poppins and applies Raybees globally ONLY to English lyrics across views', () => {
+    expect(DEFAULT_LYRICS_STYLE.fontFamily).toBe('poppins');
+    expect(useSettingsStore.getState().lyricsStyle.fontFamily).toBe('poppins');
+
+    // Resolver enforces English-only gating for Poppins and Raybees
+    expect(isEnglishLyricsText('Under the moonlight', 'en')).toBe(true);
+    expect(isEnglishLyricsText('Don’t stop ♪', 'en-US')).toBe(true);
+    expect(isEnglishLyricsText('♪', 'en')).toBe(false);
+    expect(isEnglishLyricsText('தமிழ் காதல்', 'en')).toBe(false);
+    expect(isEnglishLyricsText('तुम ही हो', 'hi')).toBe(false);
+    expect(isEnglishLyricsText('君の名は', 'ja')).toBe(false);
+    expect(isEnglishLyricsText('사랑해', 'ko')).toBe(false);
+    expect(isEnglishLyricsText('Hola mundo', 'es')).toBe(false);
+
+    expect(resolveLyricsFontFamily('poppins', 'Under the moonlight', 'en')).toBe('Poppins-Bold');
+    expect(resolveLyricsFontFamily('raybees', 'Under the moonlight', 'en')).toBe('Raybees-Regular');
+    expect(resolveLyricsFontFamily('raybees', 'தமிழ் காதல்', 'ta')).toBeUndefined();
+    expect(resolveLyricsFontFamily('raybees', 'तुम ही हो', 'hi')).toBeUndefined();
+    expect(resolveLyricsFontFamily('raybees', '君の名は', 'ja')).toBeUndefined();
+    expect(resolveLyricsFontFamily('serif', 'தமிழ் காதல்', 'ta')).toBe('serif');
+
+    // Selecting Raybees in LyricsAnimationStudio updates global lyricsStyle
+    let studioTree: renderer.ReactTestRenderer | null = null;
+    try {
+      act(() => {
+        studioTree = renderer.create(React.createElement(LyricsAnimationStudioScreen));
+      });
+      const raybeesBtn = studioTree!.root
+        .findAllByType(Pressable)
+        .find(n => n.props.testID === 'studio-font-raybees');
+      expect(raybeesBtn).toBeTruthy();
+      act(() => raybeesBtn!.props.onPress());
+      expect(useSettingsStore.getState().lyricsStyle.fontFamily).toBe('raybees');
+    } finally {
+      if (studioTree) act(() => studioTree!.unmount());
+    }
+
+    // English song renders with Raybees-Regular in both SynchronizedLyricsView and FOCUS spotlight
+    useLyricsStore.getState().setDocument(sampleLrclibDoc, 'word');
+    useLyricsStore.getState().updatePosition(1500, 'word');
+
+    let viewTree: renderer.ReactTestRenderer | null = null;
+    try {
+      act(() => {
+        viewTree = renderer.create(
+          React.createElement(SynchronizedLyricsView, {
+            document: useLyricsStore.getState().document,
+            syncState: useLyricsStore.getState().syncState,
+            styleSettings: useSettingsStore.getState().lyricsStyle,
+            presentation: 'apple_music',
+            displayMode: 'word',
+          }),
+        );
+      });
+      const enUnderSpan = viewTree!.root
+        .findAllByType('Text' as any)
+        .find(n => n.props.children === 'Under');
+      expect(enUnderSpan?.props.style?.fontFamily).toBe('Raybees-Regular');
+      expect(enUnderSpan?.props.style?.fontWeight).toBe('normal');
+
+      // Non-English song must NOT receive Raybees-Regular
+      const tamilDoc: LyricsDocument = {
+        ...sampleLrclibDoc,
+        id: 'ta_1',
+        language: 'ta',
+        plainLyrics: 'காதல் மழை',
+        lines: [
+          {
+            index: 0,
+            text: 'காதல் மழை',
+            startTimeMs: 1000,
+            endTimeMs: 4500,
+          },
+        ],
+      };
+      useLyricsStore.getState().setDocument(tamilDoc, 'word');
+      useLyricsStore.getState().updatePosition(1500, 'word');
+      act(() => {
+        viewTree!.update(
+          React.createElement(SynchronizedLyricsView, {
+            document: useLyricsStore.getState().document,
+            syncState: useLyricsStore.getState().syncState,
+            styleSettings: useSettingsStore.getState().lyricsStyle,
+            presentation: 'apple_music',
+            displayMode: 'word',
+          }),
+        );
+      });
+      const taSpan = viewTree!.root
+        .findAllByType('Text' as any)
+        .find(n => n.props.children === 'காதல்');
+      expect(taSpan?.props.style?.fontFamily).toBeUndefined();
+    } finally {
+      if (viewTree) act(() => viewTree!.unmount());
+      useSettingsStore.getState().updateLyricsStyle({fontFamily: 'poppins'});
     }
   });
 });

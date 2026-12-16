@@ -76,6 +76,7 @@ class KaraokeLineShadowNode : LayoutShadowNode(), YogaMeasureFunction {
         height: Float,
         heightMode: YogaMeasureMode
     ): Long {
+        runCatching { themedContext?.let { KaraokeTextLayoutHelper.init(it) } }
         KaraokeTextLayoutHelper.configurePaint(measurePaint, fontSize, fontFamily)
         val padY = KaraokeTextLayoutHelper.verticalHighlightPadPx(fontSize) * 2
 

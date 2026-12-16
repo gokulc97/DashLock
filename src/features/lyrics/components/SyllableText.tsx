@@ -1,6 +1,7 @@
 import React from 'react';
 import {StyleSheet, Text, View} from 'react-native';
 import {LyricPhoneme, LyricWord} from '../models/lyrics';
+import {isCustomBundledLyricsFont} from '../synchronization/lyricsFontResolver';
 
 interface SyllableTextProps {
   word: LyricWord;
@@ -75,6 +76,7 @@ export const SyllableText: React.FC<SyllableTextProps> = ({
   const phonemeFontSize = Math.max(13, Math.round(fontSize * 0.72));
   const litPhonemeFontSize = Math.max(phonemeFontSize + 2, Math.round(phonemeFontSize * 1.12));
   const phonemeLineHeight = Math.round(litPhonemeFontSize * 1.32);
+  const useCustomAssetFont = isCustomBundledLyricsFont(fontFamily);
 
   if (flatPhonemes.length === 0) {
     const isLitWord = isActiveLine && (isActiveWord || isCompletedWordInLine);
@@ -94,7 +96,7 @@ export const SyllableText: React.FC<SyllableTextProps> = ({
               fontSize: isLitWord ? litPhonemeFontSize : phonemeFontSize,
               lineHeight: phonemeLineHeight,
               fontFamily,
-              fontWeight: isActiveWord ? '800' : '700',
+              fontWeight: useCustomAssetFont ? 'normal' : isActiveWord ? '800' : '700',
               color,
               textShadowColor: enableGlow && isActiveWord ? glowColor : 'transparent',
               textShadowOffset: {width: 0, height: 0},
@@ -108,13 +110,15 @@ export const SyllableText: React.FC<SyllableTextProps> = ({
   }
 
   const useTimestamps = typeof currentPositionMs === 'number' && currentPositionMs > 0;
+  // Preserve system IPA font glyphs when bundled Latin display OTF is active
+  const ipaFontFamily = useCustomAssetFont ? undefined : fontFamily;
 
   return (
     <View style={styles.phonemeWordSlot}>
       <Text
         style={[
           styles.wordText,
-          {fontSize: phonemeFontSize, lineHeight: phonemeLineHeight, fontFamily},
+          {fontSize: phonemeFontSize, lineHeight: phonemeLineHeight, fontFamily: ipaFontFamily},
         ]}>
         {flatPhonemes.map(({phoneme, sIdx, pIdx}, idx) => {
           const isCompletedByTime = useTimestamps && currentPositionMs! >= phoneme.endTimeMs;
@@ -184,6 +188,8 @@ export const SyllableText: React.FC<SyllableTextProps> = ({
         style={[
           styles.parentWordCaption,
           {
+            fontFamily,
+            fontWeight: useCustomAssetFont ? 'normal' : '600',
             color: !isActiveLine
               ? isPastLine
                 ? pastLineColor

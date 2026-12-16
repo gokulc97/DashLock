@@ -16,6 +16,7 @@ import {
   KaraokeGranularity,
   KaraokeRangeSpec,
 } from '../synchronization/karaokeLineSpec';
+import {isCustomBundledLyricsFont} from '../synchronization/lyricsFontResolver';
 import {withColorAlpha} from '../synchronization/lyricsColorResolver';
 
 interface NativeKaraokeLineViewProps {
@@ -215,6 +216,7 @@ export const KaraokeLineText: React.FC<KaraokeLineTextProps> = ({
 
   const lineHeight = Math.round(fontSize * Math.max(1.22, lineSpacing));
   const litFontSize = Math.max(fontSize + 1, Math.round(fontSize * 1.075));
+  const useCustomAssetFont = isCustomBundledLyricsFont(fontFamily);
 
   return (
     <Text
@@ -224,6 +226,7 @@ export const KaraokeLineText: React.FC<KaraokeLineTextProps> = ({
           fontSize,
           lineHeight,
           fontFamily,
+          fontWeight: useCustomAssetFont ? 'normal' : '700',
           textAlign,
           color: isActive
             ? activeTextColor
@@ -239,7 +242,8 @@ export const KaraokeLineText: React.FC<KaraokeLineTextProps> = ({
               key={tk.key}
               style={{
                 fontSize,
-                fontWeight: '700',
+                fontFamily,
+                fontWeight: useCustomAssetFont ? 'normal' : '700',
                 color: isPast ? pastLineColor : upcomingTextColor,
               }}>
               {tk.text}
@@ -255,7 +259,8 @@ export const KaraokeLineText: React.FC<KaraokeLineTextProps> = ({
               key={tk.key}
               style={{
                 fontSize: isCompletedSpace ? litFontSize : fontSize,
-                fontWeight: '700',
+                fontFamily,
+                fontWeight: useCustomAssetFont ? 'normal' : '700',
                 color: isCompletedSpace ? activeTextColor : upcomingTextColor,
               }}>
               {tk.text}
@@ -302,7 +307,8 @@ export const KaraokeLineText: React.FC<KaraokeLineTextProps> = ({
             key={tk.key}
             style={{
               fontSize: spanFontSize,
-              fontWeight: '800',
+              fontFamily,
+              fontWeight: useCustomAssetFont ? 'normal' : '800',
               color: spanColor,
               textShadowColor: shadowColor,
               textShadowOffset: {width: 0, height: 0},

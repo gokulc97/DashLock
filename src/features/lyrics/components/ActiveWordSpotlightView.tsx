@@ -13,6 +13,10 @@ import {useTheme} from '@/core/theme/ThemeContext';
 import {LyricsStyleSettings} from '@/core/types';
 import {ActiveSyncState, LyricLine, LyricsDocument, LyricWord} from '../models/lyrics';
 import {resolveLyricsColorsForMode} from '../synchronization/lyricsColorResolver';
+import {
+  isEnglishLyricsText,
+  resolveLyricsFontFamily,
+} from '../synchronization/lyricsFontResolver';
 import {resolveLyricsHierarchyForDisplay} from '../synchronization/lyricsHierarchyResolver';
 import {lyricsPlaybackSynchronizer} from '../synchronization/lyricsPlaybackSynchronizer';
 import {computeSyncState} from '../synchronization/syncEngine';
@@ -355,13 +359,6 @@ export const ActiveWordSpotlightView: React.FC<ActiveWordSpotlightViewProps> = (
     ? Math.min(34, Math.max(24, Math.round(styleSettings.fontSize * 1.25)))
     : Math.min(54, Math.max(38, Math.round(styleSettings.fontSize * 1.75)));
 
-  const fontFamily =
-    styleSettings.fontFamily === 'serif'
-      ? 'serif'
-      : styleSettings.fontFamily === 'mono'
-      ? 'monospace'
-      : undefined;
-
   const resolvedColors = resolveLyricsColorsForMode(
     styleSettings,
     'syllable',
@@ -381,24 +378,38 @@ export const ActiveWordSpotlightView: React.FC<ActiveWordSpotlightViewProps> = (
       {slots.length === 0 ? (
         <Text style={[styles.instrumentalGlyph, {color: theme.textMuted}]}>♪</Text>
       ) : (
-        slots.map(entry => (
-          <FocusWordSlot
-            key={entry.key}
-            entry={entry}
-            fontSize={focusFontSize}
-            fontFamily={fontFamily}
-            lineSpacing={styleSettings.lineSpacing}
-            activeColor={resolvedColors.activeColor}
-            completedColor={resolvedColors.completedColor}
-            upcomingColor={resolvedColors.upcomingColor}
-            glowColor={resolvedColors.glowColor}
-            basePositionMs={basePositionMs}
-            baseUpdatedAtMs={baseUpdatedAtMs}
-            isPlaying={isPlaying}
-            playbackSpeed={playbackSpeed}
-            fallbackPositionMs={effectivePosMs}
-          />
-        ))
+        slots.map(entry => {
+          const allowWordFont =
+            styleSettings.fontFamily === 'serif' ||
+            styleSettings.fontFamily === 'mono' ||
+            styleSettings.fontFamily === 'system' ||
+            isEnglishLyricsText(entry.line.text, syllableDoc.language);
+          const slotFontFamily = allowWordFont
+            ? resolveLyricsFontFamily(
+                styleSettings.fontFamily,
+                entry.word.text,
+                syllableDoc.language,
+              )
+            : undefined;
+          return (
+            <FocusWordSlot
+              key={entry.key}
+              entry={entry}
+              fontSize={focusFontSize}
+              fontFamily={slotFontFamily}
+              lineSpacing={styleSettings.lineSpacing}
+              activeColor={resolvedColors.activeColor}
+              completedColor={resolvedColors.completedColor}
+              upcomingColor={resolvedColors.upcomingColor}
+              glowColor={resolvedColors.glowColor}
+              basePositionMs={basePositionMs}
+              baseUpdatedAtMs={baseUpdatedAtMs}
+              isPlaying={isPlaying}
+              playbackSpeed={playbackSpeed}
+              fallbackPositionMs={effectivePosMs}
+            />
+          );
+        })
       )}
     </View>
   );
