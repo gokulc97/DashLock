@@ -1277,6 +1277,8 @@ describe('StandBy Lyrics Panel 4-Mode Sync & Hierarchy Resolver', () => {
     expect(mapCards.some(c => c.side === 'right')).toBe(true);
     expect(continuousConvo.some(b => b.kind === 'incoming')).toBe(true);
     expect(continuousConvo.some(b => b.kind === 'outgoing')).toBe(true);
+    // In-between session time / New Chat separators also trigger organically across tracks
+    expect(continuousConvo.some(b => Boolean(b.sessionSeparator))).toBe(true);
 
     expect(
       getRevealedWordCount(chatDoc.lines[1]!.words!, 3700, 'word', false, false),
@@ -1362,6 +1364,22 @@ describe('StandBy Lyrics Panel 4-Mode Sync & Hierarchy Resolver', () => {
       expect(richCard0).toHaveLength(1);
       expect(bubble1).toHaveLength(1);
       expect(detailPill).toHaveLength(1);
+
+      // Map card watermark shows "Maps" brand icon/label (not "♫ Spotify")
+      const mapBadges = richCard0[0]!.findAll(
+        n => n.type === View && n.props.testID === 'chat-map-brand-badge',
+      );
+      expect(mapBadges).toHaveLength(1);
+      expect(extractText(mapBadges[0]!.children)).toBe('Maps');
+
+      // Entering active bubble applies initial cross-tilt rotation bounce
+      const bubble1Transform = StyleSheet.flatten(bubble1[0]!.props.style)?.transform;
+      expect(Array.isArray(bubble1Transform)).toBe(true);
+      expect(
+        bubble1Transform.some(
+          (t: any) => typeof t?.rotate === 'string' && t.rotate.endsWith('deg'),
+        ),
+      ).toBe(true);
 
       const pillText = extractText(detailPill[0]!.children);
       expect(pillText).toContain('Travesty');

@@ -8,6 +8,12 @@ import {
 
 export type ChatBubbleKind = 'rich_card' | 'incoming' | 'outgoing';
 
+export interface ChatSessionSeparator {
+  kind: 'time' | 'new_chat';
+  offsetMs: number;
+  subLabel?: string;
+}
+
 export interface ChatBubbleDescriptor {
   lineIndex: number;
   line: LyricLine;
@@ -18,6 +24,7 @@ export interface ChatBubbleDescriptor {
   gapFromPrevMs: number;
   timestampLabel: string;
   mapVariant: number;
+  sessionSeparator?: ChatSessionSeparator;
 }
 
 /**
@@ -97,7 +104,9 @@ export function buildChatConversation(doc: LyricsDocument): ChatBubbleDescriptor
   let currentSide: 'left' | 'right' = 'left';
   let currentRunCount = 0;
   let bubblesSinceRichCard = 0;
+  let bubblesSinceSeparator = 0;
   let nextCardInterval = 3 + (hashSeed(`${seedBase}:init`) % 3); // 3..5 lines
+  let nextSeparatorInterval = 6 + (hashSeed(`${seedBase}:sep`) % 4); // 6..9 lines
   let lastRichCardSide: 'left' | 'right' = 'right';
   let cardCount = 0;
 
@@ -106,6 +115,31 @@ export function buildChatConversation(doc: LyricsDocument): ChatBubbleDescriptor
     const prev = i > 0 ? lines[i - 1] : undefined;
     const gapFromPrevMs = prev ? Math.max(0, line.startTimeMs - prev.endTimeMs) : 0;
     const lineHash = hashSeed(`${seedBase}:${i}:${line.text}`);
+
+    // Insert clean iMessage "Today HH:MM" / "New Chat" dividers on interludes or pseudo-randomly between verses
+    let sessionSeparator: ChatSessionSeparator | undefined;
+    if (i > 0) {
+      if (gapFromPrevMs >= 1300 && bubblesSinceSeparator >= 3) {
+        sessionSeparator = {
+          kind: 'new_chat',
+          offsetMs: line.startTimeMs,
+          subLabel: 'New Chat',
+        };
+      } else if (bubblesSinceSeparator >= nextSeparatorInterval) {
+        sessionSeparator = {
+          kind: (lineHash & 4) === 0 ? 'new_chat' : 'time',
+          offsetMs: line.startTimeMs,
+          subLabel: (lineHash & 4) === 0 ? 'New Chat' : undefined,
+        };
+      }
+    }
+
+    if (sessionSeparator) {
+      bubblesSinceSeparator = 0;
+      nextSeparatorInterval = 6 + ((lineHash >>> 7) % 4); // 6..9 lines until next divider
+    } else {
+      bubblesSinceSeparator += 1;
+    }
 
     // Distribute Rich Map Cards both on opening, natural musical breaks, and organically every 3–5 bubbles
     const shouldPromoteToRichCard =
@@ -138,6 +172,7 @@ export function buildChatConversation(doc: LyricsDocument): ChatBubbleDescriptor
         gapFromPrevMs,
         timestampLabel: formatPlaybackMmSs(line.startTimeMs),
         mapVariant: (cardCount + (lineHash % 3)) % 3,
+        sessionSeparator,
       });
 
       lastRichCardSide = cardSide;
@@ -155,8 +190,8 @@ export function buildChatConversation(doc: LyricsDocument): ChatBubbleDescriptor
       trimmed.startsWith('(') && !prevTrimmed.startsWith('(');
     const maxRunOnSide = 1 + ((lineHash >>> 5) % 2); // 1 or 2 bubbles per turn
 
-    if (bubblesSinceRichCard === 0) {
-      // First normal bubble after a map card starts cleanly on opposite/varied side
+    if (bubblesSinceRichCard === 0 || sessionSeparator) {
+      // First normal bubble after a map card or chat separator starts cleanly on varied side
       currentSide = (lineHash & 1) === 0 ? 'left' : 'right';
       currentRunCount = 1;
     } else if (
@@ -181,10 +216,11 @@ export function buildChatConversation(doc: LyricsDocument): ChatBubbleDescriptor
       gapFromPrevMs,
       timestampLabel: formatPlaybackMmSs(line.startTimeMs),
       mapVariant: 0,
+      sessionSeparator,
     });
   }
 
-  // Compute consecutive group boundaries so only the trailing bubble draws a curved iOS tail
+  // Compute consecutive group boundaries so only the trailing bubble before a switch/separator draws a curved iOS tail
   for (let i = 0; i < result.length; i += 1) {
     const curr = result[i]!;
     if (curr.kind === 'rich_card') continue;
@@ -192,9 +228,15 @@ export function buildChatConversation(doc: LyricsDocument): ChatBubbleDescriptor
     const next = i < result.length - 1 ? result[i + 1] : undefined;
 
     curr.isFirstInGroup =
-      !prev || prev.kind === 'rich_card' || prev.side !== curr.side;
+      !prev ||
+      prev.kind === 'rich_card' ||
+      prev.side !== curr.side ||
+      Boolean(curr.sessionSeparator);
     curr.isLastInGroup =
-      !next || next.kind === 'rich_card' || next.side !== curr.side;
+      !next ||
+      next.kind === 'rich_card' ||
+      next.side !== curr.side ||
+      Boolean(next.sessionSeparator);
   }
 
   return result;

@@ -20,9 +20,11 @@ import Animated, {
 import Svg, {
   Circle,
   Defs,
+  Ellipse,
   Line,
   LinearGradient,
   Path,
+  Polygon,
   RadialGradient,
   Rect,
   Stop,
@@ -31,6 +33,10 @@ import {useLyricsStore} from '@/app/store/useLyricsStore';
 import {useMusicStore} from '@/app/store/useMusicStore';
 import {useSettingsStore} from '@/app/store/useSettingsStore';
 import {useSystemStore} from '@/app/store/useSystemStore';
+import {
+  AppleMapsBrandIcon,
+  MapNavigationFooterIcon,
+} from '@/core/components/LyricsIcons';
 import {useSafeInsets} from '@/core/hooks/useSafeInsets';
 import {useTheme} from '@/core/theme/ThemeContext';
 import {LyricsDisplayMode, LyricsStyleSettings} from '@/core/types';
@@ -71,14 +77,20 @@ const MAX_RENDERED_HISTORY_BUBBLES = 20;
 const SCROLL_AWAY_OFFSET_PX = 40;
 
 const MAP_ROUTE_VARIANTS: readonly string[] = [
-  'M 22 68 Q 92 40 144 64 T 268 48 L 320 62',
-  'M 18 42 Q 108 78 176 46 T 282 70 L 334 52',
-  'M 26 84 Q 98 34 186 58 T 274 36 L 328 54',
+  'M 14 58 L 62 56 L 96 42 L 154 64 L 204 42 L 268 48',
+  'M 14 48 L 78 66 L 138 38 L 194 64 L 236 52 L 282 70',
+  'M 16 74 L 74 44 L 132 56 L 192 38 L 234 56 L 274 36',
+];
+
+const MAP_WAYPOINTS: ReadonlyArray<{cx: number; cy: number; deg: number}> = [
+  {cx: 204, cy: 42, deg: 6},
+  {cx: 194, cy: 64, deg: -14},
+  {cx: 192, cy: 38, deg: 22},
 ];
 
 const MAP_PIN_COORDS: ReadonlyArray<{cx: number; cy: number}> = [
   {cx: 268, cy: 48},
-  {cx: 176, cy: 46},
+  {cx: 282, cy: 70},
   {cx: 274, cy: 36},
 ];
 
@@ -146,60 +158,6 @@ const ChatBubbleTail: React.FC<{
       <Svg width={10} height={18} viewBox="0 0 10 18" fill="none">
         <Path d={d} fill={color} />
       </Svg>
-    </View>
-  );
-});
-
-/**
- * Radar beacon rendered inside Rich Context Cards; animates ONLY when card is active
- * to avoid background GPU animation loops on historical cards.
- */
-const RadarBeaconPulse: React.FC<{
-  accentColor: string;
-  animate: boolean;
-}> = React.memo(({accentColor, animate}) => {
-  const pulse = useSharedValue(0);
-
-  useEffect(() => {
-    if (!animate) {
-      pulse.value = 0;
-      return;
-    }
-    pulse.value = 0;
-    pulse.value = withRepeat(
-      withTiming(1, {duration: 2100, easing: Easing.inOut(Easing.quad)}),
-      -1,
-      false,
-    );
-  }, [animate, pulse]);
-
-  const ringStyle = useAnimatedStyle(() => {
-    'worklet';
-    if (!animate) {
-      return {opacity: 0.25, transform: [{scale: 0.9}]};
-    }
-    const p = pulse.value;
-    return {
-      opacity: Math.max(0, 0.55 * (1 - p)),
-      transform: [{scale: 0.55 + p * 1.35}],
-    };
-  });
-
-  return (
-    <View pointerEvents="none" style={styles.radarCenter}>
-      <Animated.View
-        style={[
-          styles.radarPulseRing,
-          {borderColor: accentColor, backgroundColor: 'rgba(10, 132, 255, 0.22)'},
-          ringStyle,
-        ]}
-      />
-      <View
-        style={[
-          styles.radarOuterDot,
-          {borderColor: '#FFFFFF', backgroundColor: '#0A84FF'},
-        ]}
-      />
     </View>
   );
 });
@@ -494,6 +452,7 @@ const ChatActiveBubbleBody: React.FC<{
   activeHighlightColor: string;
   glowColor: string;
   fallbackSyncState?: ActiveSyncState;
+  onTokenReveal?: () => void;
 }> = React.memo(
   ({
     descriptor,
@@ -504,11 +463,13 @@ const ChatActiveBubbleBody: React.FC<{
     activeHighlightColor,
     glowColor,
     fallbackSyncState,
+    onTokenReveal,
   }) => {
     const session = useMusicStore(s => s.session);
     const storeLastPositionMs = useLyricsStore(s => s.lastPositionMs);
     const lyricsSyncOffsetMs = useSettingsStore(s => s.lyricsSyncOffsetMs);
     const [boundaryTick, setBoundaryTick] = useState(0);
+    const lastRevealedTokenCountRef = useRef(-1);
 
     const words = useMemo(
       () => resolveBubbleWords(descriptor.line),
@@ -578,6 +539,35 @@ const ChatActiveBubbleBody: React.FC<{
       () => words.slice(0, revealedCount),
       [words, revealedCount],
     );
+
+    // Trigger subtle whole-bubble micro-bounce every time a new word/syllable arrives
+    const activeTokenStep = useMemo(() => {
+      if (displayMode !== 'syllable' || visibleWords.length === 0) {
+        return revealedCount;
+      }
+      const lastWord = visibleWords[visibleWords.length - 1]!;
+      const lastSylCount = getRevealedSyllableCount(
+        lastWord,
+        posMs,
+        displayMode,
+        false,
+        false,
+      );
+      return revealedCount * 32 + lastSylCount;
+    }, [displayMode, visibleWords, revealedCount, posMs]);
+
+    useEffect(() => {
+      if (lastRevealedTokenCountRef.current === -1) {
+        lastRevealedTokenCountRef.current = activeTokenStep;
+        return;
+      }
+      if (activeTokenStep > lastRevealedTokenCountRef.current) {
+        lastRevealedTokenCountRef.current = activeTokenStep;
+        onTokenReveal?.();
+      } else {
+        lastRevealedTokenCountRef.current = activeTokenStep;
+      }
+    }, [activeTokenStep, onTokenReveal]);
 
     const phonemeTokens = useMemo(() => {
       if (displayMode !== 'phoneme') return [];
@@ -673,7 +663,6 @@ const ChatBubbleRow: React.FC<{
   fontFamily?: string;
   compact: boolean;
   isLightTheme: boolean;
-  accentColor: string;
   sourceAppLabel: string;
   albumOrArtistLabel: string;
   providerLabel: string;
@@ -682,6 +671,7 @@ const ChatBubbleRow: React.FC<{
   syncLevelLabel: string;
   activeTextColor: string;
   glowColor: string;
+  sessionStartEpochMs: number;
   fallbackSyncState?: ActiveSyncState;
 }> = React.memo(
   ({
@@ -697,7 +687,6 @@ const ChatBubbleRow: React.FC<{
     fontFamily,
     compact,
     isLightTheme,
-    accentColor,
     sourceAppLabel,
     albumOrArtistLabel,
     providerLabel,
@@ -706,11 +695,14 @@ const ChatBubbleRow: React.FC<{
     syncLevelLabel,
     activeTextColor,
     glowColor,
+    sessionStartEpochMs,
     fallbackSyncState,
   }) => {
     const gradId = useId().replace(/[^a-zA-Z0-9_]/g, '_');
     const rowEnter = useSharedValue(isPast || isPlain ? 1 : 0);
+    const wordBump = useSharedValue(1);
     const bubbleDim = useSharedValue(isAgedOut ? 0.56 : 1);
+    const isRightSide = descriptor.side === 'right';
 
     useEffect(() => {
       if (isPast || isPlain) {
@@ -718,7 +710,7 @@ const ChatBubbleRow: React.FC<{
         return;
       }
       rowEnter.value = withTiming(1, {
-        duration: 210,
+        duration: 420,
         easing: Easing.inOut(Easing.quad),
       });
     }, [isPast, isPlain, rowEnter]);
@@ -730,20 +722,55 @@ const ChatBubbleRow: React.FC<{
       });
     }, [isAgedOut, bubbleDim]);
 
+    const triggerWordBounce = useCallback(() => {
+      wordBump.value = 0;
+      wordBump.value = withTiming(1, {
+        duration: 250,
+        easing: Easing.inOut(Easing.quad),
+      });
+    }, [wordBump]);
+
+    // Entry cross-tilt -> horizontal damped spring bounce + per-word whole-bubble bounce
     const rowAnimatedStyle = useAnimatedStyle(() => {
       'worklet';
+      const tiltDir = isRightSide ? 1 : -1;
       const p = rowEnter.value;
-      const inv = 1 - p;
-      const scale = 0.94 + 0.06 * (1 - inv * inv);
+      let entryScale = 1;
+      let entryY = 0;
+      let entryRotDeg = 0;
+      let entryOpacity = 1;
+      if (p < 0.995) {
+        const damp = Math.exp(-4.1 * p);
+        const osc = damp * Math.cos(Math.PI * 2.0 * p);
+        entryRotDeg = tiltDir * 3.2 * osc;
+        entryScale = 1 - 0.095 * damp * Math.cos(Math.PI * 1.85 * p);
+        entryY = 14 * (1 - p) * (1 - p);
+        entryOpacity = Math.min(1, p * 2.2);
+      }
+
+      const wp = wordBump.value;
+      let bumpScale = 1;
+      let bumpY = 0;
+      let bumpRotDeg = 0;
+      if (wp < 0.995) {
+        const env = Math.sin(Math.PI * Math.pow(wp, 0.72)) * Math.exp(-2.1 * wp);
+        bumpScale = 1 + env * 0.032;
+        bumpY = -env * 2.6;
+        bumpRotDeg = tiltDir * env * 0.85;
+      }
+
       return {
-        opacity: Math.min(1, p * 1.7) * bubbleDim.value,
-        transform: [{translateY: 10 * inv * inv}, {scale}],
+        opacity: entryOpacity * bubbleDim.value,
+        transform: [
+          {translateY: entryY + bumpY},
+          {rotate: `${(entryRotDeg + bumpRotDeg).toFixed(3)}deg`},
+          {scale: entryScale * bumpScale},
+        ],
       };
     });
 
     const isOutgoing = descriptor.kind === 'outgoing';
     const isRichCard = descriptor.kind === 'rich_card';
-    const isRightSide = descriptor.side === 'right';
 
     const bubbleBg = isRichCard
       ? isRightSide
@@ -789,6 +816,53 @@ const ChatBubbleRow: React.FC<{
       ? 3
       : 4;
 
+    const separatorNode = descriptor.sessionSeparator ? (
+      <View
+        testID={`chat-separator-${descriptor.lineIndex}`}
+        style={[styles.separatorBlock, compact && styles.separatorBlockCompact]}>
+        {descriptor.sessionSeparator.kind === 'new_chat' ? (
+          <View style={styles.newChatRuleRow}>
+            <View
+              style={[
+                styles.newChatHairline,
+                {
+                  backgroundColor: isLightTheme
+                    ? 'rgba(0,0,0,0.12)'
+                    : 'rgba(255,255,255,0.14)',
+                },
+              ]}
+            />
+            <Text
+              style={[
+                styles.newChatRuleText,
+                {color: isLightTheme ? '#6B7280' : '#8E8E93'},
+              ]}>
+              NEW CHAT
+            </Text>
+            <View
+              style={[
+                styles.newChatHairline,
+                {
+                  backgroundColor: isLightTheme
+                    ? 'rgba(0,0,0,0.12)'
+                    : 'rgba(255,255,255,0.14)',
+                },
+              ]}
+            />
+          </View>
+        ) : null}
+        <Text
+          style={[
+            styles.separatorTimeText,
+            {color: isLightTheme ? '#6B7280' : '#8E8E93'},
+          ]}>
+          {formatChatDayTimeStamp(
+            sessionStartEpochMs + descriptor.sessionSeparator.offsetMs,
+          )}
+        </Text>
+      </View>
+    ) : null;
+
     const textContent = isActive && !isPlain ? (
       <ChatActiveBubbleBody
         descriptor={descriptor}
@@ -799,6 +873,7 @@ const ChatBubbleRow: React.FC<{
         activeHighlightColor={activeHighlightColor}
         glowColor={glowColor}
         fallbackSyncState={fallbackSyncState}
+        onTokenReveal={triggerWordBounce}
       />
     ) : (
       <ChatSettledBubbleBody
@@ -813,153 +888,186 @@ const ChatBubbleRow: React.FC<{
       const bannerH = compact ? 72 : 108;
       const routePath =
         MAP_ROUTE_VARIANTS[descriptor.mapVariant % MAP_ROUTE_VARIANTS.length]!;
+      const way = MAP_WAYPOINTS[descriptor.mapVariant % MAP_WAYPOINTS.length]!;
       const pin = MAP_PIN_COORDS[descriptor.mapVariant % MAP_PIN_COORDS.length]!;
+      const navFooterVariant = descriptor.mapVariant % 2 === 0 ? 'turn' : 'arrow';
 
       return (
-        <Animated.View
-          testID={`chat-rich-card-${descriptor.side}-${descriptor.lineIndex}`}
-          style={[
-            styles.rowWrapper,
-            isRightSide ? styles.alignRight : styles.alignLeft,
-            {
-              marginTop: compact ? 2 : 3,
-              marginBottom: spacingBottom,
-            },
-            rowAnimatedStyle,
-          ]}>
-          <View
+        <View style={styles.rowWrapper}>
+          {separatorNode}
+          <Animated.View
+            testID={`chat-rich-card-${descriptor.side}-${descriptor.lineIndex}`}
             style={[
-              styles.richCard,
+              styles.rowWrapper,
+              isRightSide ? styles.alignRight : styles.alignLeft,
               {
-                backgroundColor: bubbleBg,
-                borderColor: cardBorderColor,
-                maxWidth: compact ? '94%' : '76%',
-                width: compact ? '92%' : 362,
+                marginTop: compact ? 2 : 3,
+                marginBottom: spacingBottom,
               },
+              rowAnimatedStyle,
             ]}>
-            <View style={[styles.richBanner, {height: bannerH}]}>
-              {artworkUri ? (
-                <Image
-                  testID="chat-rich-card-artwork"
-                  source={{uri: artworkUri}}
-                  style={[StyleSheet.absoluteFillObject, {opacity: 0.42}]}
-                  resizeMode="cover"
-                  fadeDuration={0}
-                />
-              ) : null}
-              <Svg
-                width="100%"
-                height="100%"
-                viewBox="0 0 360 120"
-                preserveAspectRatio="xMidYMid slice"
-                style={StyleSheet.absoluteFillObject}>
-                <Defs>
-                  <LinearGradient id={`mapWash-${gradId}`} x1="0" y1="0" x2="1" y2="1">
-                    <Stop
-                      offset="0%"
-                      stopColor={isRightSide ? '#0A2D6B' : '#0A1A3A'}
-                      stopOpacity={artworkUri ? '0.72' : '1'}
-                    />
-                    <Stop
-                      offset="100%"
-                      stopColor={isRightSide ? '#061A42' : '#060E20'}
-                      stopOpacity={artworkUri ? '0.84' : '1'}
-                    />
-                  </LinearGradient>
-                  <RadialGradient id={`nodeGlow-${gradId}`} cx="50%" cy="50%" r="45%">
-                    <Stop
-                      offset="0%"
-                      stopColor={isRightSide ? '#38BDF8' : '#3B82F6'}
-                      stopOpacity="0.48"
-                    />
-                    <Stop offset="100%" stopColor="#0A1A3A" stopOpacity="0" />
-                  </RadialGradient>
-                </Defs>
-                <Rect width="360" height="120" fill={`url(#mapWash-${gradId})`} />
-                <Circle cx="180" cy="60" r="65" fill={`url(#nodeGlow-${gradId})`} />
-                <Line x1="0" y1="28" x2="360" y2="38" stroke="rgba(148,163,184,0.16)" strokeWidth="1" />
-                <Line x1="0" y1="68" x2="360" y2="54" stroke="rgba(148,163,184,0.18)" strokeWidth="1.2" />
-                <Line x1="0" y1="98" x2="360" y2="88" stroke="rgba(148,163,184,0.14)" strokeWidth="1" />
-                <Line x1="65" y1="0" x2="90" y2="120" stroke="rgba(148,163,184,0.15)" strokeWidth="1" />
-                <Line x1="175" y1="0" x2="160" y2="120" stroke="rgba(148,163,184,0.18)" strokeWidth="1.2" />
-                <Line x1="275" y1="0" x2="292" y2="120" stroke="rgba(148,163,184,0.15)" strokeWidth="1" />
-                <Path
-                  d={routePath}
-                  stroke={isRightSide ? 'rgba(56,189,248,0.42)' : 'rgba(59,130,246,0.38)'}
-                  strokeWidth="9"
-                  strokeLinecap="round"
-                  fill="none"
-                />
-                <Path
-                  d={routePath}
-                  stroke={isRightSide ? '#38BDF8' : '#3B82F6'}
-                  strokeWidth="4"
-                  strokeLinecap="round"
-                  fill="none"
-                />
-                <Circle
-                  cx={pin.cx}
-                  cy={pin.cy}
-                  r="6"
-                  fill={isRightSide ? '#38BDF8' : '#EF4444'}
-                  stroke="#FFFFFF"
-                  strokeWidth="2"
-                />
-              </Svg>
+            <View
+              style={[
+                styles.richCard,
+                {
+                  backgroundColor: bubbleBg,
+                  borderColor: cardBorderColor,
+                  maxWidth: compact ? '94%' : '76%',
+                  width: compact ? '92%' : 362,
+                },
+              ]}>
+              <View style={[styles.richBanner, {height: bannerH}]}>
+                {artworkUri ? (
+                  <Image
+                    testID="chat-rich-card-artwork"
+                    source={{uri: artworkUri}}
+                    style={[StyleSheet.absoluteFillObject, {opacity: 0.34}]}
+                    resizeMode="cover"
+                    fadeDuration={0}
+                  />
+                ) : null}
+                <Svg
+                  width="100%"
+                  height="100%"
+                  viewBox="0 0 360 120"
+                  preserveAspectRatio="xMidYMid slice"
+                  style={StyleSheet.absoluteFillObject}>
+                  <Defs>
+                    <LinearGradient id={`mapWash-${gradId}`} x1="0" y1="0" x2="1" y2="1">
+                      <Stop
+                        offset="0%"
+                        stopColor={isRightSide ? '#122952' : '#14213D'}
+                        stopOpacity={artworkUri ? '0.80' : '1'}
+                      />
+                      <Stop
+                        offset="100%"
+                        stopColor={isRightSide ? '#091836' : '#0B1325'}
+                        stopOpacity={artworkUri ? '0.90' : '1'}
+                      />
+                    </LinearGradient>
+                    <RadialGradient id={`routeGlow-${gradId}`} cx="56%" cy="46%" r="48%">
+                      <Stop offset="0%" stopColor="#3B82F6" stopOpacity="0.34" />
+                      <Stop offset="100%" stopColor="#0B1325" stopOpacity="0" />
+                    </RadialGradient>
+                  </Defs>
+                  <Rect width="360" height="120" fill={`url(#mapWash-${gradId})`} />
+                  <Circle cx="200" cy="54" r="78" fill={`url(#routeGlow-${gradId})`} />
 
-              <RadarBeaconPulse
-                accentColor={isRightSide ? '#38BDF8' : accentColor}
-                animate={isActive}
-              />
+                  {/* Dark Apple Maps style 3D city blocks & street avenues */}
+                  <Polygon points="28,12 88,16 82,42 22,38" fill="rgba(51,65,85,0.42)" />
+                  <Polygon points="116,10 182,20 174,48 110,38" fill="rgba(51,65,85,0.36)" />
+                  <Polygon points="212,12 276,8 286,36 222,40" fill="rgba(51,65,85,0.40)" />
+                  <Polygon points="38,76 106,68 114,104 46,112" fill="rgba(30,41,59,0.55)" />
+                  <Polygon points="154,78 214,68 228,108 166,114" fill="rgba(51,65,85,0.38)" />
+                  <Polygon points="244,68 326,64 336,108 254,112" fill="rgba(30,41,59,0.52)" />
+                  <Line x1="0" y1="30" x2="360" y2="44" stroke="rgba(148,163,184,0.18)" strokeWidth="1.2" />
+                  <Line x1="0" y1="74" x2="360" y2="58" stroke="rgba(148,163,184,0.20)" strokeWidth="1.4" />
+                  <Line x1="78" y1="0" x2="108" y2="120" stroke="rgba(148,163,184,0.18)" strokeWidth="1.3" />
+                  <Line x1="188" y1="0" x2="164" y2="120" stroke="rgba(148,163,184,0.22)" strokeWidth="1.5" />
+                  <Line x1="286" y1="0" x2="306" y2="120" stroke="rgba(148,163,184,0.16)" strokeWidth="1.2" />
 
-              <View style={styles.richBannerTopRight}>
-                <Text style={styles.richPillText}>
-                  {syncLevelLabel} · {descriptor.timestampLabel}
-                </Text>
+                  {/* Blue route casing & turn-by-turn path */}
+                  <Path
+                    d={routePath}
+                    stroke={isRightSide ? 'rgba(56,189,248,0.36)' : 'rgba(37,99,235,0.42)'}
+                    strokeWidth="10"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    fill="none"
+                  />
+                  <Path
+                    d={routePath}
+                    stroke={isRightSide ? '#38BDF8' : '#1D6BFF'}
+                    strokeWidth="5.5"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    fill="none"
+                  />
+
+                  {/* Navigation directional arrow puck directly on the route */}
+                  <Circle
+                    cx={way.cx}
+                    cy={way.cy}
+                    r="8.5"
+                    fill="#1D6BFF"
+                    stroke="#FFFFFF"
+                    strokeWidth="2.5"
+                  />
+                  <Path
+                    d={`M ${way.cx - 2.6} ${way.cy + 2.4} L ${way.cx + 0.6} ${way.cy - 3.0} L ${way.cx + 3.2} ${way.cy + 2.2} L ${way.cx + 0.4} ${way.cy + 0.9} Z`}
+                    fill="#FFFFFF"
+                    transform={`rotate(${way.deg} ${way.cx} ${way.cy})`}
+                  />
+
+                  {/* Destination coral-red teardrop Map Pin with shadow */}
+                  <Ellipse
+                    cx={pin.cx}
+                    cy={pin.cy + 2}
+                    rx="5.5"
+                    ry="2.2"
+                    fill="rgba(0,0,0,0.45)"
+                  />
+                  <Path
+                    d={`M ${pin.cx} ${pin.cy + 1} C ${pin.cx - 3.5} ${pin.cy - 5} ${pin.cx - 10} ${pin.cy - 10} ${pin.cx - 10} ${pin.cy - 16} C ${pin.cx - 10} ${pin.cy - 21.6} ${pin.cx - 5.5} ${pin.cy - 26} ${pin.cx} ${pin.cy - 26} C ${pin.cx + 5.5} ${pin.cy - 26} ${pin.cx + 10} ${pin.cy - 21.6} ${pin.cx + 10} ${pin.cy - 16} C ${pin.cx + 10} ${pin.cy - 10} ${pin.cx + 3.5} ${pin.cy - 5} ${pin.cx} ${pin.cy + 1} Z`}
+                    fill="#FF453A"
+                    stroke="#FFFFFF"
+                    strokeWidth="1.2"
+                  />
+                  <Circle cx={pin.cx} cy={pin.cy - 16} r="3.4" fill="#FFFFFF" />
+                </Svg>
+
+                <View style={styles.richBannerTopRight}>
+                  <Text style={styles.richPillText}>
+                    {syncLevelLabel} · {descriptor.timestampLabel}
+                  </Text>
+                </View>
+                <View testID="chat-map-brand-badge" style={styles.richBannerBottomLeft}>
+                  <AppleMapsBrandIcon size={12} color="#FFFFFF" />
+                  <Text style={styles.richBrandText}>Maps</Text>
+                </View>
               </View>
-              <View style={styles.richBannerBottomLeft}>
-                <Text style={styles.richBrandText}>♫ {sourceAppLabel}</Text>
+
+              <View style={[styles.richCardBody, compact && styles.richCardBodyCompact]}>
+                {textContent}
+
+                {showTranslation && descriptor.line.translation ? (
+                  <Text style={[styles.subCaptionText, {color: secondaryColor}]}>
+                    {descriptor.line.translation}
+                  </Text>
+                ) : null}
+
+                <View style={styles.richFooterRow}>
+                  <MapNavigationFooterIcon
+                    size={13}
+                    variant={navFooterVariant}
+                    color={secondaryColor}
+                  />
+                  <Text
+                    style={[styles.richFooterText, {color: secondaryColor}]}
+                    numberOfLines={1}>
+                    {albumOrArtistLabel} · {sourceAppLabel}
+                    {audioRouteLabel ? ` · ${audioRouteLabel}` : ''}
+                    {` · ${providerLabel}`}
+                  </Text>
+                </View>
               </View>
             </View>
-
-            <View style={[styles.richCardBody, compact && styles.richCardBodyCompact]}>
-              {textContent}
-
-              {showTranslation && descriptor.line.translation ? (
-                <Text style={[styles.subCaptionText, {color: secondaryColor}]}>
-                  {descriptor.line.translation}
-                </Text>
-              ) : null}
-
-              <View style={styles.richFooterRow}>
-                <View
-                  style={[
-                    styles.richFooterDot,
-                    {backgroundColor: isRightSide ? '#38BDF8' : '#3B82F6'},
-                  ]}
-                />
-                <Text
-                  style={[styles.richFooterText, {color: secondaryColor}]}
-                  numberOfLines={1}>
-                  {albumOrArtistLabel} · {providerLabel}
-                  {audioRouteLabel ? ` · ${audioRouteLabel}` : ''}
-                </Text>
-              </View>
-            </View>
-          </View>
-        </Animated.View>
+          </Animated.View>
+        </View>
       );
     }
 
     return (
-      <Animated.View
-        testID={`chat-bubble-${descriptor.kind}-${descriptor.lineIndex}`}
-        style={[
-          styles.rowWrapper,
-          isOutgoing ? styles.alignRight : styles.alignLeft,
-          {marginBottom: spacingBottom},
-          rowAnimatedStyle,
-        ]}>
+      <View style={styles.rowWrapper}>
+        {separatorNode}
+        <Animated.View
+          testID={`chat-bubble-${descriptor.kind}-${descriptor.lineIndex}`}
+          style={[
+            styles.rowWrapper,
+            isOutgoing ? styles.alignRight : styles.alignLeft,
+            {marginBottom: spacingBottom},
+            rowAnimatedStyle,
+          ]}>
         <View
           style={[
             styles.bubbleContainer,
@@ -1006,7 +1114,8 @@ const ChatBubbleRow: React.FC<{
             Delivered · {descriptor.timestampLabel}
           </Text>
         ) : null}
-      </Animated.View>
+        </Animated.View>
+      </View>
     );
   },
 );
@@ -1207,7 +1316,11 @@ export const ChatLyricsView: React.FC<ChatLyricsViewProps> = React.memo(
     const flatListRef = useRef<FlatList<ChatBubbleDescriptor>>(null);
     const [showScrollToBottom, setShowScrollToBottom] = useState(false);
     const [, setLineAdvanceTick] = useState(0);
-    const [dayTimeHeader] = useState(() => formatChatDayTimeStamp());
+    const sessionStartEpochMs = useMemo(() => Date.now(), [document]);
+    const dayTimeHeader = useMemo(
+      () => formatChatDayTimeStamp(sessionStartEpochMs),
+      [sessionStartEpochMs],
+    );
 
     const resolved = useMemo(
       () => resolveLyricsHierarchyForDisplay(document, displayMode),
@@ -1379,7 +1492,6 @@ export const ChatLyricsView: React.FC<ChatLyricsViewProps> = React.memo(
             fontFamily={bubbleFontFamily}
             compact={compact}
             isLightTheme={isLightTheme}
-            accentColor={theme.accent}
             sourceAppLabel={sourceAppLabel}
             albumOrArtistLabel={albumOrArtistLabel}
             providerLabel={providerLabel}
@@ -1388,6 +1500,7 @@ export const ChatLyricsView: React.FC<ChatLyricsViewProps> = React.memo(
             syncLevelLabel={`${syncLevelLabel} SYNC`}
             activeTextColor={resolvedColors.activeColor}
             glowColor={resolvedColors.glowColor}
+            sessionStartEpochMs={sessionStartEpochMs}
             fallbackSyncState={isActive ? syncStateProp : undefined}
           />
         );
@@ -1403,7 +1516,6 @@ export const ChatLyricsView: React.FC<ChatLyricsViewProps> = React.memo(
         fontSize,
         compact,
         isLightTheme,
-        theme.accent,
         sourceAppLabel,
         albumOrArtistLabel,
         providerLabel,
@@ -1413,6 +1525,7 @@ export const ChatLyricsView: React.FC<ChatLyricsViewProps> = React.memo(
         syncLevelLabel,
         resolvedColors.activeColor,
         resolvedColors.glowColor,
+        sessionStartEpochMs,
         syncStateProp,
       ],
     );
@@ -1735,28 +1848,6 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     backgroundColor: '#0A1A3A',
   },
-  radarCenter: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  radarPulseRing: {
-    position: 'absolute',
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    borderWidth: 2,
-  },
-  radarOuterDot: {
-    width: 15,
-    height: 15,
-    borderRadius: 8,
-    borderWidth: 3,
-  },
   richBannerTopRight: {
     position: 'absolute',
     top: 8,
@@ -1774,17 +1865,50 @@ const styles = StyleSheet.create({
   },
   richBannerBottomLeft: {
     position: 'absolute',
-    bottom: 8,
+    bottom: 7,
     left: 10,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 999,
-    backgroundColor: 'rgba(0,0,0,0.45)',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
   },
   richBrandText: {
     color: '#FFFFFF',
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '700',
+    letterSpacing: -0.2,
+    textShadowColor: 'rgba(0,0,0,0.65)',
+    textShadowRadius: 3,
+  },
+  separatorBlock: {
+    alignItems: 'center',
+    marginTop: 6,
+    marginBottom: 10,
+    gap: 4,
+  },
+  separatorBlockCompact: {
+    marginTop: 4,
+    marginBottom: 7,
+    gap: 3,
+  },
+  newChatRuleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    width: '72%',
+  },
+  newChatHairline: {
+    flex: 1,
+    height: StyleSheet.hairlineWidth,
+  },
+  newChatRuleText: {
+    fontSize: 9,
+    fontWeight: '800',
+    letterSpacing: 1.1,
+  },
+  separatorTimeText: {
+    fontSize: 11,
+    fontWeight: '600',
+    letterSpacing: 0.2,
   },
   richCardBody: {
     paddingHorizontal: 14,
@@ -1803,11 +1927,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
     marginTop: 1,
-  },
-  richFooterDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 4,
   },
   richFooterText: {
     fontSize: 11,
