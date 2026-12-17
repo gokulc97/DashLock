@@ -50,6 +50,11 @@ const PRESENTATION_MODES: Array<{
     label: 'Word Focus',
     desc: 'Active word only with syllable highlighting & smooth scale transition',
   },
+  {
+    id: 'chat_messages',
+    label: 'Chat',
+    desc: 'iMessage-style bubbles, rich track cards & ultra-smooth word pop-in reveal',
+  },
 ];
 
 const ACTIVE_COLOR_SWATCHES = ['#FFFFFF', '#FF5E7E', '#5EEAD4', '#38BDF8', '#F59E0B', '#A78BFA'];
@@ -133,6 +138,7 @@ export const LyricsAnimationStudioScreen: React.FC = () => {
           return (
             <Pressable
               key={m.id}
+              testID={`studio-mode-${m.id}`}
               onPress={() => updateSettings({lyricsPresentation: m.id})}
               style={[
                 styles.modeCard,

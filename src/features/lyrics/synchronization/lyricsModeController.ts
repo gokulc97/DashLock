@@ -15,13 +15,15 @@ export type FullScreenPresentationStyle =
   | 'apple_music'
   | 'minimal_centered'
   | 'fullscreen_immersive'
-  | 'active_word';
+  | 'active_word'
+  | 'chat_messages';
 
 export const FULLSCREEN_STYLE_CYCLE: readonly FullScreenPresentationStyle[] = [
   'apple_music',
   'minimal_centered',
   'fullscreen_immersive',
   'active_word',
+  'chat_messages',
 ];
 
 const FULLSCREEN_STYLE_LABELS: Record<FullScreenPresentationStyle, string> = {
@@ -29,6 +31,7 @@ const FULLSCREEN_STYLE_LABELS: Record<FullScreenPresentationStyle, string> = {
   minimal_centered: 'MINIMAL',
   fullscreen_immersive: 'IMMERSIVE',
   active_word: 'FOCUS',
+  chat_messages: 'CHAT',
 };
 
 export function normalizeFullScreenStyle(
@@ -38,7 +41,8 @@ export function normalizeFullScreenStyle(
     current === 'apple_music' ||
     current === 'minimal_centered' ||
     current === 'fullscreen_immersive' ||
-    current === 'active_word'
+    current === 'active_word' ||
+    current === 'chat_messages'
   ) {
     return current;
   }

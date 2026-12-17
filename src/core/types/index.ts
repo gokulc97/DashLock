@@ -18,7 +18,8 @@ export type LyricsPresentationStyle =
   | 'minimal_centered'
   | 'floating'
   | 'fullscreen_immersive'
-  | 'active_word';
+  | 'active_word'
+  | 'chat_messages';
 
 export type LyricsDisplayMode = 'line' | 'word' | 'syllable' | 'phoneme';
 

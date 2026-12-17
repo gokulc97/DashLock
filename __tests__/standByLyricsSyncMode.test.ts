@@ -19,16 +19,23 @@ jest.mock('react-native-reanimated', () => {
 });
 
 import React from 'react';
-import {Pressable} from 'react-native';
+import {Pressable, StyleSheet, View} from 'react-native';
 import renderer, {act} from 'react-test-renderer';
 import {useLyricsStore} from '@/app/store/useLyricsStore';
+import {useMusicStore} from '@/app/store/useMusicStore';
 import {useSettingsStore} from '@/app/store/useSettingsStore';
+import {useSystemStore} from '@/app/store/useSystemStore';
 import {fromCanonicalToLyricsDocument} from '@/features/lyrics/canonical/lyricsJsonParser';
 import {LyricsWidget} from '@/features/dashboard/widgets/LyricsWidget';
+import {
+  buildChatConversation,
+  getRevealedWordCount,
+} from '@/features/lyrics/components/chatConversationModel';
 import {KaraokeLineText} from '@/features/lyrics/components/KaraokeLineText';
 import {SyllableText} from '@/features/lyrics/components/SyllableText';
 import {SynchronizedLyricsView} from '@/features/lyrics/components/SynchronizedLyricsView';
 import {FullScreenLyricsScreen} from '@/features/lyrics/screens/FullScreenLyricsScreen';
+import {LyricsAnimationStudioScreen} from '@/features/lyrics/screens/LyricsAnimationStudioScreen';
 import {LyricsDocument} from '@/features/lyrics/models/lyrics';
 import {DEFAULT_LYRICS_STYLE} from '@/core/constants/defaults';
 import {lyricsDocumentService} from '@/features/lyrics/services/lyricsDocumentService';
@@ -700,7 +707,7 @@ describe('StandBy Lyrics Panel 4-Mode Sync & Hierarchy Resolver', () => {
       expect(styleToggle()).toHaveLength(1);
       expect(extractText(styleToggle()[0]!.children)).toBe('APPLE');
 
-      // Cycle: APPLE -> MINIMAL -> IMMERSIVE -> FOCUS -> APPLE
+      // Cycle: APPLE -> MINIMAL -> IMMERSIVE -> FOCUS -> CHAT -> APPLE
       act(() => styleToggle()[0]!.props.onPress());
       expect(useSettingsStore.getState().lyricsPresentation).toBe('minimal_centered');
       expect(extractText(styleToggle()[0]!.children)).toBe('MINIMAL');
@@ -712,6 +719,10 @@ describe('StandBy Lyrics Panel 4-Mode Sync & Hierarchy Resolver', () => {
       act(() => styleToggle()[0]!.props.onPress());
       expect(useSettingsStore.getState().lyricsPresentation).toBe('active_word');
       expect(extractText(styleToggle()[0]!.children)).toBe('FOCUS');
+
+      act(() => styleToggle()[0]!.props.onPress());
+      expect(useSettingsStore.getState().lyricsPresentation).toBe('chat_messages');
+      expect(extractText(styleToggle()[0]!.children)).toBe('CHAT');
 
       act(() => styleToggle()[0]!.props.onPress());
       expect(useSettingsStore.getState().lyricsPresentation).toBe('apple_music');
@@ -1110,6 +1121,287 @@ describe('StandBy Lyrics Panel 4-Mode Sync & Hierarchy Resolver', () => {
     } finally {
       if (tree) act(() => tree!.unmount());
       jest.useRealTimers();
+    }
+  });
+
+  it('renders Chat presentation mode with rich track card, alternating bubbles, word pop-in streaming, backward seek reset, and detailing', () => {
+    const extractText = (item: any): string => {
+      if (typeof item === 'string' || typeof item === 'number') return String(item);
+      if (Array.isArray(item)) return item.map(extractText).join('');
+      if (item && item.children) return extractText(item.children);
+      return '';
+    };
+
+    const chatDoc: LyricsDocument = {
+      id: 'chat_doc_1',
+      title: 'Travesty',
+      artist: 'Artist Demo',
+      album: 'Night Drive',
+      durationMs: 24000,
+      language: 'en',
+      syncLevel: 'syllable',
+      provider: 'lrclib',
+      confidence: 1,
+      plainLyrics: 'Opening scene line\nDaily told the people\nKeep your battery charged',
+      lines: [
+        {
+          index: 0,
+          text: 'Opening scene line',
+          startTimeMs: 1000,
+          endTimeMs: 3000,
+          words: [
+            {id: 'c_w0', text: 'Opening', startTimeMs: 1000, endTimeMs: 1600},
+            {id: 'c_w1', text: 'scene', startTimeMs: 1600, endTimeMs: 2200},
+            {id: 'c_w2', text: 'line', startTimeMs: 2200, endTimeMs: 3000},
+          ],
+        },
+        {
+          index: 1,
+          text: 'Daily told the people',
+          startTimeMs: 3100,
+          endTimeMs: 5100,
+          words: [
+            {id: 'c_w3', text: 'Daily', startTimeMs: 3100, endTimeMs: 3500},
+            {id: 'c_w4', text: 'told', startTimeMs: 3500, endTimeMs: 4000},
+            {id: 'c_w5', text: 'the', startTimeMs: 4000, endTimeMs: 4400},
+            {id: 'c_w6', text: 'people', startTimeMs: 4400, endTimeMs: 5100},
+          ],
+        },
+        {
+          index: 2,
+          text: 'Keep your battery charged',
+          startTimeMs: 5200,
+          endTimeMs: 7000,
+          words: [
+            {id: 'c_w7', text: 'Keep', startTimeMs: 5200, endTimeMs: 5600},
+            {id: 'c_w8', text: 'your', startTimeMs: 5600, endTimeMs: 6000},
+            {id: 'c_w9', text: 'battery', startTimeMs: 6000, endTimeMs: 6500},
+            {id: 'c_w10', text: 'charged', startTimeMs: 6500, endTimeMs: 7000},
+          ],
+        },
+        {
+          index: 3,
+          text: 'You know it sticks',
+          startTimeMs: 7100,
+          endTimeMs: 9200,
+          words: [
+            {id: 'c_w11', text: 'You', startTimeMs: 7100, endTimeMs: 7600},
+            {id: 'c_w12', text: 'know', startTimeMs: 7600, endTimeMs: 8100},
+            {id: 'c_w13', text: 'it', startTimeMs: 8100, endTimeMs: 8600},
+            {id: 'c_w14', text: 'sticks', startTimeMs: 8600, endTimeMs: 9200},
+          ],
+        },
+        {
+          index: 4,
+          text: 'Moving right along',
+          startTimeMs: 9400,
+          endTimeMs: 11200,
+          words: [
+            {id: 'c_w15', text: 'Moving', startTimeMs: 9400, endTimeMs: 10000},
+            {id: 'c_w16', text: 'right', startTimeMs: 10000, endTimeMs: 10600},
+            {id: 'c_w17', text: 'along', startTimeMs: 10600, endTimeMs: 11200},
+          ],
+        },
+        {
+          index: 5,
+          text: 'Next verse after pause',
+          startTimeMs: 13500,
+          endTimeMs: 16000,
+          words: [
+            {id: 'c_w18', text: 'Next', startTimeMs: 13500, endTimeMs: 14100},
+            {id: 'c_w19', text: 'verse', startTimeMs: 14100, endTimeMs: 14700},
+            {id: 'c_w20', text: 'after', startTimeMs: 14700, endTimeMs: 15300},
+            {id: 'c_w21', text: 'pause', startTimeMs: 15300, endTimeMs: 16000},
+          ],
+        },
+      ],
+      retrievedAt: Date.now(),
+    };
+
+    // 1. Conversation builder produces Rich Card at intro & post-interlude gap, alternating left/right bubbles
+    const conversation = buildChatConversation(chatDoc);
+    expect(conversation).toHaveLength(6);
+    expect(conversation[0]?.kind).toBe('rich_card');
+    expect(conversation[1]?.kind).toBe('incoming');
+    expect(conversation[1]?.side).toBe('left');
+    expect(conversation[2]?.kind).toBe('incoming');
+    expect(conversation[2]?.isLastInGroup).toBe(true);
+    expect(conversation[1]?.isLastInGroup).toBe(false);
+    expect(conversation[3]?.kind).toBe('outgoing');
+    expect(conversation[3]?.side).toBe('right');
+    expect(conversation[5]?.kind).toBe('rich_card'); // >= 1600ms pause gap promotes new Rich Card
+
+    expect(
+      getRevealedWordCount(chatDoc.lines[1]!.words!, 3700, 'word', false, false),
+    ).toBe(2); // 'Daily' & 'told' revealed at 3700ms; 'the' & 'people' still hidden
+
+    // 2. Selecting Chat in LyricsAnimationStudio activates 'chat_messages'
+    let studioTree: renderer.ReactTestRenderer | null = null;
+    try {
+      act(() => {
+        studioTree = renderer.create(React.createElement(LyricsAnimationStudioScreen));
+      });
+      const chatModeBtn = studioTree!.root
+        .findAllByType(Pressable)
+        .find(n => n.props.testID === 'studio-mode-chat_messages');
+      expect(chatModeBtn).toBeTruthy();
+      act(() => chatModeBtn!.props.onPress());
+      expect(useSettingsStore.getState().lyricsPresentation).toBe('chat_messages');
+    } finally {
+      if (studioTree) act(() => studioTree!.unmount());
+    }
+
+    // 3. Configure session, audio route detailing, and Raybees English font
+    useMusicStore.getState().setSession({
+      sessionId: 'chat-session-1',
+      packageName: 'com.spotify.music',
+      appName: 'Spotify',
+      title: 'Travesty',
+      artist: 'Artist Demo',
+      album: 'Night Drive',
+      artworkUri: 'https://example.com/art.jpg',
+      durationMs: 24000,
+      positionMs: 3700,
+      isPlaying: false,
+      playbackState: 'paused',
+      playbackSpeed: 1,
+      canPlay: true,
+      canPause: true,
+      canSkipNext: true,
+      canSkipPrevious: true,
+      canSeek: true,
+      updatedAt: Date.now(),
+    });
+    useSystemStore.getState().setAudioOutput({
+      category: 'bluetooth_headphones',
+      deviceName: 'Galaxy Buds3 Pro',
+      isExternal: true,
+      bluetoothCodec: 'SSC UHQ',
+    });
+    useSettingsStore.getState().updateLyricsStyle({fontFamily: 'raybees'});
+    useLyricsStore.getState().setDocument(chatDoc, 'word');
+    useLyricsStore.getState().updatePosition(3700, 'word');
+
+    let chatTree: renderer.ReactTestRenderer | null = null;
+    try {
+      act(() => {
+        chatTree = renderer.create(
+          React.createElement(SynchronizedLyricsView, {
+            document: useLyricsStore.getState().document,
+            syncState: useLyricsStore.getState().syncState,
+            styleSettings: useSettingsStore.getState().lyricsStyle,
+            presentation: 'chat_messages',
+            displayMode: 'word',
+          }),
+        );
+      });
+
+      const richCard0 = chatTree!.root.findAll(
+        n => n.type === View && n.props.testID === 'chat-rich-card-0',
+      );
+      const incoming1 = chatTree!.root.findAll(
+        n => n.type === View && n.props.testID === 'chat-bubble-incoming-1',
+      );
+      const detailPill = chatTree!.root.findAll(
+        n => n.type === View && n.props.testID === 'chat-session-detail-pill',
+      );
+      expect(richCard0).toHaveLength(1);
+      expect(incoming1).toHaveLength(1);
+      expect(detailPill).toHaveLength(1);
+
+      const pillText = extractText(detailPill[0]!.children);
+      expect(pillText).toContain('Travesty');
+      expect(pillText).toContain('Galaxy Buds3 Pro');
+
+      const incoming1Text = extractText(incoming1[0]!.children);
+      expect(incoming1Text).toContain('Daily');
+      expect(incoming1Text).toContain('told');
+      // Future unstarted words in line 1 must not appear yet
+      expect(incoming1Text).not.toContain('people');
+
+      // English Chat word text applies bundled Raybees font cleanly
+      const incomingTexts = incoming1[0]!.findAllByType('Text' as any);
+      const firstWordText = incomingTexts.find(n => extractText(n.children).includes('Daily'));
+      expect(StyleSheet.flatten(firstWordText?.props.style)?.fontFamily).toBe('Raybees-Regular');
+
+      // 4. Advance playback to outgoing blue bubble (line 3) & test backward seek cleanup
+      act(() => {
+        useMusicStore.getState().setSession({
+          ...useMusicStore.getState().session!,
+          positionMs: 7800,
+        });
+        useLyricsStore.getState().updatePosition(7800, 'word');
+        chatTree!.update(
+          React.createElement(SynchronizedLyricsView, {
+            document: useLyricsStore.getState().document,
+            syncState: useLyricsStore.getState().syncState,
+            styleSettings: useSettingsStore.getState().lyricsStyle,
+            presentation: 'chat_messages',
+            displayMode: 'word',
+          }),
+        );
+      });
+
+      const outgoing3 = chatTree!.root.findAll(
+        n => n.type === View && n.props.testID === 'chat-bubble-outgoing-3',
+      );
+      expect(outgoing3).toHaveLength(1);
+      expect(extractText(outgoing3[0]!.children)).toContain('You');
+      expect(extractText(outgoing3[0]!.children)).toContain('know');
+      expect(extractText(outgoing3[0]!.children)).not.toContain('sticks');
+
+      // Backward seek to line 0 un-renders line 3 & line 1 cleanly
+      act(() => {
+        useMusicStore.getState().setSession({
+          ...useMusicStore.getState().session!,
+          positionMs: 1200,
+        });
+        useLyricsStore.getState().updatePosition(1200, 'word');
+        chatTree!.update(
+          React.createElement(SynchronizedLyricsView, {
+            document: useLyricsStore.getState().document,
+            syncState: useLyricsStore.getState().syncState,
+            styleSettings: useSettingsStore.getState().lyricsStyle,
+            presentation: 'chat_messages',
+            displayMode: 'word',
+          }),
+        );
+      });
+
+      expect(
+        chatTree!.root.findAll(
+          n => n.type === View && n.props.testID === 'chat-bubble-outgoing-3',
+        ),
+      ).toHaveLength(0);
+      expect(
+        chatTree!.root.findAll(
+          n => n.type === View && n.props.testID === 'chat-bubble-incoming-1',
+        ),
+      ).toHaveLength(0);
+
+      // 5. Compact StandBy Dashboard LyricsWidget also renders Chat style seamlessly
+      let widgetTree: renderer.ReactTestRenderer | null = null;
+      try {
+        act(() => {
+          widgetTree = renderer.create(
+            React.createElement(LyricsWidget, {onOpenFullScreen: jest.fn()}),
+          );
+        });
+        expect(
+          widgetTree!.root.findAll(
+            n => n.type === View && n.props.testID === 'chat-lyrics-view',
+          ),
+        ).toHaveLength(1);
+      } finally {
+        if (widgetTree) act(() => widgetTree!.unmount());
+      }
+    } finally {
+      if (chatTree) act(() => chatTree!.unmount());
+      act(() => {
+        useMusicStore.getState().setSession(null);
+        useSettingsStore.getState().updateLyricsStyle({fontFamily: 'poppins'});
+        useSettingsStore.getState().updateSettings({lyricsPresentation: 'apple_music'});
+      });
     }
   });
 });

@@ -18,6 +18,7 @@ import {
 } from '../synchronization/lyricsFontResolver';
 import {resolveLyricsHierarchyForDisplay} from '../synchronization/lyricsHierarchyResolver';
 import {ActiveWordSpotlightView} from './ActiveWordSpotlightView';
+import {ChatLyricsView} from './ChatLyricsView';
 import {isNativeKaraokeViewAvailable, KaraokeLineText} from './KaraokeLineText';
 import {SyllableText} from './SyllableText';
 
@@ -288,13 +289,14 @@ export const SynchronizedLyricsView: React.FC<SynchronizedLyricsViewProps> = ({
   );
 
   const isFocusMode = presentation === 'active_word';
+  const isChatMode = presentation === 'chat_messages';
 
   const resolved = useMemo(
     () =>
-      isFocusMode
+      isFocusMode || isChatMode
         ? {resolvedDoc: document, modeUnavailableReason: null}
         : resolveLyricsHierarchyForDisplay(document, displayMode),
-    [document, displayMode, isFocusMode],
+    [document, displayMode, isFocusMode, isChatMode],
   );
   const activeDoc = resolved.resolvedDoc;
 
@@ -366,6 +368,20 @@ export const SynchronizedLyricsView: React.FC<SynchronizedLyricsViewProps> = ({
         document={document}
         syncState={syncState}
         styleSettings={styleSettings}
+        isLoading={isLoading}
+        error={error}
+        compact={compact}
+      />
+    );
+  }
+
+  if (isChatMode) {
+    return (
+      <ChatLyricsView
+        document={document}
+        syncState={syncState}
+        styleSettings={styleSettings}
+        displayMode={displayMode}
         isLoading={isLoading}
         error={error}
         compact={compact}
