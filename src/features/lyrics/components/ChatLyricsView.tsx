@@ -36,6 +36,7 @@ import {useSystemStore} from '@/app/store/useSystemStore';
 import {
   AppleMapsBrandIcon,
   MapNavigationFooterIcon,
+  PlayTriangleIcon,
 } from '@/core/components/LyricsIcons';
 import {useSafeInsets} from '@/core/hooks/useSafeInsets';
 import {useTheme} from '@/core/theme/ThemeContext';
@@ -60,6 +61,7 @@ import {
   formatPlaybackMmSs,
   getRevealedSyllableCount,
   getRevealedWordCount,
+  MUSIC_CARD_PALETTES,
   resolveBubbleWords,
 } from './chatConversationModel';
 
@@ -664,11 +666,13 @@ const ChatBubbleRow: React.FC<{
   compact: boolean;
   isLightTheme: boolean;
   sourceAppLabel: string;
+  trackTitleLabel: string;
+  artistOrAlbumLabel: string;
   albumOrArtistLabel: string;
-  providerLabel: string;
   artworkUri?: string | null;
   audioRouteLabel: string;
   syncLevelLabel: string;
+  isPlayingTrack: boolean;
   activeTextColor: string;
   glowColor: string;
   sessionStartEpochMs: number;
@@ -688,11 +692,13 @@ const ChatBubbleRow: React.FC<{
     compact,
     isLightTheme,
     sourceAppLabel,
+    trackTitleLabel,
+    artistOrAlbumLabel,
     albumOrArtistLabel,
-    providerLabel,
     artworkUri,
     audioRouteLabel,
     syncLevelLabel,
+    isPlayingTrack,
     activeTextColor,
     glowColor,
     sessionStartEpochMs,
@@ -771,6 +777,7 @@ const ChatBubbleRow: React.FC<{
 
     const isOutgoing = descriptor.kind === 'outgoing';
     const isRichCard = descriptor.kind === 'rich_card';
+    const isMusicCard = descriptor.kind === 'music_card';
 
     const bubbleBg = isRichCard
       ? isRightSide
@@ -787,10 +794,14 @@ const ChatBubbleRow: React.FC<{
       : '#262629';
 
     const settledTextColor =
-      isOutgoing || (isRichCard && isRightSide && !isLightTheme) || !isLightTheme
+      isOutgoing ||
+      isMusicCard ||
+      (isRichCard && isRightSide && !isLightTheme) ||
+      !isLightTheme
         ? '#FFFFFF'
         : '#111827';
-    const activeHighlightColor = isOutgoing ? '#FFFFFF' : activeTextColor;
+    const activeHighlightColor =
+      isOutgoing || isMusicCard ? '#FFFFFF' : activeTextColor;
     const secondaryColor =
       isRichCard && isRightSide && !isLightTheme
         ? '#BFDBFE'
@@ -804,17 +815,18 @@ const ChatBubbleRow: React.FC<{
         ? 'rgba(15, 23, 42, 0.10)'
         : 'rgba(255, 255, 255, 0.09)';
 
-    const spacingBottom = isRichCard
-      ? compact
-        ? 9
-        : 12
-      : descriptor.isLastInGroup
-      ? compact
-        ? 8
-        : 11
-      : compact
-      ? 3
-      : 4;
+    const spacingBottom =
+      isRichCard || isMusicCard
+        ? compact
+          ? 9
+          : 12
+        : descriptor.isLastInGroup
+        ? compact
+          ? 8
+          : 11
+        : compact
+        ? 3
+        : 4;
 
     const separatorNode = descriptor.sessionSeparator ? (
       <View
@@ -867,7 +879,7 @@ const ChatBubbleRow: React.FC<{
       <ChatActiveBubbleBody
         descriptor={descriptor}
         displayMode={displayMode}
-        fontSize={isRichCard ? fontSize + 1 : fontSize}
+        fontSize={isRichCard || isMusicCard ? fontSize + 1 : fontSize}
         fontFamily={fontFamily}
         textColor={settledTextColor}
         activeHighlightColor={activeHighlightColor}
@@ -878,7 +890,7 @@ const ChatBubbleRow: React.FC<{
     ) : (
       <ChatSettledBubbleBody
         line={descriptor.line}
-        fontSize={isRichCard ? fontSize + 1 : fontSize}
+        fontSize={isRichCard || isMusicCard ? fontSize + 1 : fontSize}
         fontFamily={fontFamily}
         textColor={settledTextColor}
       />
@@ -1047,11 +1059,244 @@ const ChatBubbleRow: React.FC<{
                     numberOfLines={1}>
                     {albumOrArtistLabel} · {sourceAppLabel}
                     {audioRouteLabel ? ` · ${audioRouteLabel}` : ''}
-                    {` · ${providerLabel}`}
                   </Text>
                 </View>
               </View>
             </View>
+          </Animated.View>
+        </View>
+      );
+    }
+
+    if (isMusicCard) {
+      const palette =
+        MUSIC_CARD_PALETTES[
+          descriptor.musicPaletteIndex % MUSIC_CARD_PALETTES.length
+        ]!;
+      const isAppleMusicSource = sourceAppLabel === 'Apple Music';
+
+      return (
+        <View style={styles.rowWrapper}>
+          {separatorNode}
+          <Animated.View
+            testID={`chat-music-card-${descriptor.side}-${descriptor.lineIndex}`}
+            style={[
+              styles.rowWrapper,
+              isRightSide ? styles.alignRight : styles.alignLeft,
+              {
+                marginTop: compact ? 2 : 3,
+                marginBottom: spacingBottom,
+              },
+              rowAnimatedStyle,
+            ]}>
+            <View
+              style={[
+                styles.musicCardShell,
+                {
+                  maxWidth: compact ? '94%' : '76%',
+                  width: compact ? '90%' : 352,
+                },
+              ]}>
+              <ChatBubbleTail side={descriptor.side} color={palette.tailColor} />
+              <View
+                style={[
+                  styles.musicCardSurface,
+                  {
+                    borderBottomRightRadius: isRightSide ? 2 : 18,
+                    borderBottomLeftRadius: !isRightSide ? 2 : 18,
+                  },
+                ]}>
+                <Svg
+                  width="100%"
+                  height="100%"
+                  viewBox="0 0 360 220"
+                  preserveAspectRatio="none"
+                  style={StyleSheet.absoluteFillObject}>
+                  <Defs>
+                    <LinearGradient
+                      id={`musicGrad-${gradId}`}
+                      x1="0"
+                      y1="0"
+                      x2="0.88"
+                      y2="1">
+                      <Stop offset="0%" stopColor={palette.gradientTop} />
+                      <Stop offset="52%" stopColor={palette.gradientMid} />
+                      <Stop offset="100%" stopColor={palette.gradientBottom} />
+                    </LinearGradient>
+                    <RadialGradient
+                      id={`musicGlowA-${gradId}`}
+                      cx="0.76"
+                      cy="0.26"
+                      rx="0.64"
+                      ry="0.64">
+                      <Stop
+                        offset="0%"
+                        stopColor={palette.glowPrimary}
+                        stopOpacity="0.85"
+                      />
+                      <Stop
+                        offset="100%"
+                        stopColor={palette.glowPrimary}
+                        stopOpacity="0"
+                      />
+                    </RadialGradient>
+                    <RadialGradient
+                      id={`musicGlowB-${gradId}`}
+                      cx="0.20"
+                      cy="0.84"
+                      rx="0.66"
+                      ry="0.62">
+                      <Stop
+                        offset="0%"
+                        stopColor={palette.glowSecondary}
+                        stopOpacity="0.62"
+                      />
+                      <Stop
+                        offset="100%"
+                        stopColor={palette.glowSecondary}
+                        stopOpacity="0"
+                      />
+                    </RadialGradient>
+                  </Defs>
+                  <Rect
+                    x="0"
+                    y="0"
+                    width="360"
+                    height="220"
+                    fill={`url(#musicGrad-${gradId})`}
+                  />
+                  <Ellipse
+                    cx="274"
+                    cy="58"
+                    rx="190"
+                    ry="140"
+                    fill={`url(#musicGlowA-${gradId})`}
+                  />
+                  <Ellipse
+                    cx="78"
+                    cy="184"
+                    rx="180"
+                    ry="130"
+                    fill={`url(#musicGlowB-${gradId})`}
+                  />
+                </Svg>
+
+                <View
+                  style={[
+                    styles.musicCardLyricsArea,
+                    compact && styles.musicCardLyricsAreaCompact,
+                  ]}>
+                  {textContent}
+
+                  {showTranslation && descriptor.line.translation ? (
+                    <Text
+                      style={[
+                        styles.subCaptionText,
+                        {color: 'rgba(255,255,255,0.78)'},
+                      ]}>
+                      {descriptor.line.translation}
+                    </Text>
+                  ) : null}
+
+                  <Text
+                    testID={`chat-music-card-time-${descriptor.lineIndex}`}
+                    style={[
+                      styles.musicCardTimestamp,
+                      compact && styles.musicCardTimestampCompact,
+                    ]}>
+                    {descriptor.timestampLabel}
+                  </Text>
+                </View>
+
+                <View
+                  style={[
+                    styles.musicCardFooter,
+                    compact && styles.musicCardFooterCompact,
+                    {
+                      backgroundColor: palette.footerBg,
+                      borderTopColor: palette.dividerColor,
+                    },
+                  ]}>
+                  <View style={styles.musicCardMetaCol}>
+                    <Text
+                      style={[
+                        styles.musicCardTrackTitle,
+                        compact && styles.musicCardTrackTitleCompact,
+                      ]}
+                      numberOfLines={1}>
+                      {trackTitleLabel}
+                    </Text>
+                    <Text
+                      style={[
+                        styles.musicCardArtistText,
+                        compact && styles.musicCardArtistTextCompact,
+                      ]}
+                      numberOfLines={1}>
+                      {artistOrAlbumLabel}
+                    </Text>
+                    <View style={styles.musicCardSourceRow}>
+                      {isAppleMusicSource ? (
+                        <>
+                          <AppleMapsBrandIcon
+                            size={compact ? 10 : 12}
+                            color="rgba(255,255,255,0.72)"
+                          />
+                          <Text
+                            style={[
+                              styles.musicCardSourceText,
+                              compact && styles.musicCardSourceTextCompact,
+                            ]}>
+                            Music
+                          </Text>
+                        </>
+                      ) : (
+                        <Text
+                          style={[
+                            styles.musicCardSourceText,
+                            compact && styles.musicCardSourceTextCompact,
+                          ]}
+                          numberOfLines={1}>
+                          ♫ {sourceAppLabel}
+                        </Text>
+                      )}
+                    </View>
+                  </View>
+
+                  <Pressable
+                    testID={`chat-music-card-play-${descriptor.lineIndex}`}
+                    onPress={() => {
+                      useMusicStore
+                        .getState()
+                        .sendAction('seekTo', descriptor.line.startTimeMs);
+                      if (!isPlayingTrack) {
+                        useMusicStore.getState().sendAction('play');
+                      }
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Play ${trackTitleLabel}`}
+                    style={[
+                      styles.musicCardPlayBtn,
+                      compact && styles.musicCardPlayBtnCompact,
+                      {backgroundColor: palette.playButtonBg},
+                    ]}>
+                    <PlayTriangleIcon
+                      size={compact ? 11 : 13}
+                      color="#FFFFFF"
+                    />
+                  </Pressable>
+                </View>
+              </View>
+            </View>
+
+            {isRightSide && isPast ? (
+              <Text
+                style={[
+                  styles.receiptText,
+                  {color: isLightTheme ? '#4B5563' : '#9CA3AF'},
+                ]}>
+                Delivered
+              </Text>
+            ) : null}
           </Animated.View>
         </View>
       );
@@ -1448,19 +1693,27 @@ export const ChatLyricsView: React.FC<ChatLyricsViewProps> = React.memo(
       sessionPackage,
       activeDoc?.provider,
     );
+    const trackTitleLabel =
+      sessionTitle?.trim() || activeDoc?.title?.trim() || 'Unknown Song';
+    const artistOrAlbumLabel =
+      sessionArtist?.trim() ||
+      activeDoc?.artist?.trim() ||
+      sessionAlbum?.trim() ||
+      activeDoc?.album?.trim() ||
+      'Unknown Artist';
     const albumOrArtistLabel =
       sessionAlbum ||
       activeDoc?.album ||
       sessionArtist ||
       activeDoc?.artist ||
       'Unknown Track';
-    const providerLabel = activeDoc?.provider
-      ? activeDoc.provider.toUpperCase()
-      : 'DASHLOCK';
     const audioRouteLabel = audioCodec
       ? `${audioDeviceName} · ${audioCodec}`
       : audioDeviceName || '';
     const syncLevelLabel = displayMode.toUpperCase();
+    const providerLabel = activeDoc?.provider
+      ? activeDoc.provider.toUpperCase()
+      : 'DASHLOCK';
 
     const docLanguage = activeDoc?.language;
 
@@ -1493,11 +1746,13 @@ export const ChatLyricsView: React.FC<ChatLyricsViewProps> = React.memo(
             compact={compact}
             isLightTheme={isLightTheme}
             sourceAppLabel={sourceAppLabel}
+            trackTitleLabel={trackTitleLabel}
+            artistOrAlbumLabel={artistOrAlbumLabel}
             albumOrArtistLabel={albumOrArtistLabel}
-            providerLabel={providerLabel}
             artworkUri={sessionArtworkUri}
             audioRouteLabel={audioCodec || audioDeviceName || ''}
             syncLevelLabel={`${syncLevelLabel} SYNC`}
+            isPlayingTrack={sessionIsPlaying}
             activeTextColor={resolvedColors.activeColor}
             glowColor={resolvedColors.glowColor}
             sessionStartEpochMs={sessionStartEpochMs}
@@ -1517,12 +1772,14 @@ export const ChatLyricsView: React.FC<ChatLyricsViewProps> = React.memo(
         compact,
         isLightTheme,
         sourceAppLabel,
+        trackTitleLabel,
+        artistOrAlbumLabel,
         albumOrArtistLabel,
-        providerLabel,
         sessionArtworkUri,
         audioCodec,
         audioDeviceName,
         syncLevelLabel,
+        sessionIsPlaying,
         resolvedColors.activeColor,
         resolvedColors.glowColor,
         sessionStartEpochMs,
@@ -1932,6 +2189,99 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '600',
     flexShrink: 1,
+  },
+  musicCardShell: {
+    position: 'relative',
+  },
+  musicCardSurface: {
+    borderRadius: 18,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.10)',
+  },
+  musicCardLyricsArea: {
+    paddingHorizontal: 18,
+    paddingTop: 15,
+    paddingBottom: 10,
+  },
+  musicCardLyricsAreaCompact: {
+    paddingHorizontal: 13,
+    paddingTop: 11,
+    paddingBottom: 7,
+  },
+  musicCardTimestamp: {
+    alignSelf: 'flex-end',
+    marginTop: 4,
+    color: 'rgba(255,255,255,0.56)',
+    fontSize: 12,
+    fontWeight: '500',
+  },
+  musicCardTimestampCompact: {
+    fontSize: 10.5,
+    marginTop: 2,
+  },
+  musicCardFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 18,
+    paddingVertical: 12,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  musicCardFooterCompact: {
+    paddingHorizontal: 13,
+    paddingVertical: 9,
+  },
+  musicCardMetaCol: {
+    flex: 1,
+    paddingRight: 10,
+    gap: 1.5,
+  },
+  musicCardTrackTitle: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '700',
+    letterSpacing: -0.2,
+  },
+  musicCardTrackTitleCompact: {
+    fontSize: 12.5,
+  },
+  musicCardArtistText: {
+    color: 'rgba(255,255,255,0.78)',
+    fontSize: 12.5,
+    fontWeight: '500',
+  },
+  musicCardArtistTextCompact: {
+    fontSize: 11,
+  },
+  musicCardSourceRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginTop: 2,
+  },
+  musicCardSourceText: {
+    color: 'rgba(255,255,255,0.72)',
+    fontSize: 12,
+    fontWeight: '600',
+    letterSpacing: -0.1,
+  },
+  musicCardSourceTextCompact: {
+    fontSize: 10.5,
+  },
+  musicCardPlayBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.12)',
+  },
+  musicCardPlayBtnCompact: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
   },
   typingBubble: {
     flexDirection: 'row',

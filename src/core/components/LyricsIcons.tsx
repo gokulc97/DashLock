@@ -129,3 +129,17 @@ export const MapNavigationFooterIcon: React.FC<{
     </Svg>
   );
 };
+
+/**
+ * Crisp filled play icon used inside Chat music share card circular controls.
+ */
+export const PlayTriangleIcon: React.FC<IconProps> = ({size = 13, color = '#FFFFFF'}) => {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M7.5 5.2C7.5 4.4 8.4 3.9 9.1 4.3L19.4 11.1C20.0 11.5 20.0 12.5 19.4 12.9L9.1 19.7C8.4 20.1 7.5 19.6 7.5 18.8V5.2Z"
+        fill={color}
+      />
+    </Svg>
+  );
+};

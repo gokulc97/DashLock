@@ -6,7 +6,95 @@ import {
   LyricWord,
 } from '../models/lyrics';
 
-export type ChatBubbleKind = 'rich_card' | 'incoming' | 'outgoing';
+export type ChatBubbleKind = 'rich_card' | 'music_card' | 'incoming' | 'outgoing';
+
+export interface MusicCardPalette {
+  id: string;
+  gradientTop: string;
+  gradientMid: string;
+  gradientBottom: string;
+  glowPrimary: string;
+  glowSecondary: string;
+  footerBg: string;
+  dividerColor: string;
+  playButtonBg: string;
+  tailColor: string;
+}
+
+export const MUSIC_CARD_PALETTES: MusicCardPalette[] = [
+  {
+    id: 'moss_amber',
+    gradientTop: '#244A1C',
+    gradientMid: '#3B4E23',
+    gradientBottom: '#433A22',
+    glowPrimary: '#5D7A22',
+    glowSecondary: '#7D6A2E',
+    footerBg: 'rgba(18, 22, 12, 0.34)',
+    dividerColor: 'rgba(255, 255, 255, 0.14)',
+    playButtonBg: 'rgba(255, 255, 255, 0.18)',
+    tailColor: '#342E1B',
+  },
+  {
+    id: 'indigo_violet',
+    gradientTop: '#1D2963',
+    gradientMid: '#3A2464',
+    gradientBottom: '#2B1B46',
+    glowPrimary: '#5A3CB8',
+    glowSecondary: '#3466C8',
+    footerBg: 'rgba(14, 10, 32, 0.38)',
+    dividerColor: 'rgba(255, 255, 255, 0.14)',
+    playButtonBg: 'rgba(255, 255, 255, 0.18)',
+    tailColor: '#22173B',
+  },
+  {
+    id: 'crimson_wine',
+    gradientTop: '#5E182A',
+    gradientMid: '#732531',
+    gradientBottom: '#3F1723',
+    glowPrimary: '#A3334B',
+    glowSecondary: '#8B4B24',
+    footerBg: 'rgba(26, 8, 14, 0.36)',
+    dividerColor: 'rgba(255, 255, 255, 0.14)',
+    playButtonBg: 'rgba(255, 255, 255, 0.18)',
+    tailColor: '#35121D',
+  },
+  {
+    id: 'ocean_teal',
+    gradientTop: '#104457',
+    gradientMid: '#185C5E',
+    gradientBottom: '#13313D',
+    glowPrimary: '#238285',
+    glowSecondary: '#205FA0',
+    footerBg: 'rgba(8, 22, 28, 0.36)',
+    dividerColor: 'rgba(255, 255, 255, 0.14)',
+    playButtonBg: 'rgba(255, 255, 255, 0.18)',
+    tailColor: '#102B36',
+  },
+  {
+    id: 'burnt_sienna',
+    gradientTop: '#602B13',
+    gradientMid: '#7A3E1A',
+    gradientBottom: '#432417',
+    glowPrimary: '#AC5A24',
+    glowSecondary: '#843442',
+    footerBg: 'rgba(28, 14, 8, 0.36)',
+    dividerColor: 'rgba(255, 255, 255, 0.14)',
+    playButtonBg: 'rgba(255, 255, 255, 0.18)',
+    tailColor: '#381E12',
+  },
+  {
+    id: 'plum_midnight',
+    gradientTop: '#3C1B50',
+    gradientMid: '#2E2B5C',
+    gradientBottom: '#211834',
+    glowPrimary: '#86388C',
+    glowSecondary: '#47509A',
+    footerBg: 'rgba(18, 10, 26, 0.38)',
+    dividerColor: 'rgba(255, 255, 255, 0.14)',
+    playButtonBg: 'rgba(255, 255, 255, 0.18)',
+    tailColor: '#1E142F',
+  },
+];
 
 export interface ChatSessionSeparator {
   kind: 'time' | 'new_chat';
@@ -24,6 +112,7 @@ export interface ChatBubbleDescriptor {
   gapFromPrevMs: number;
   timestampLabel: string;
   mapVariant: number;
+  musicPaletteIndex: number;
   sessionSeparator?: ChatSessionSeparator;
 }
 
@@ -103,12 +192,16 @@ export function buildChatConversation(doc: LyricsDocument): ChatBubbleDescriptor
 
   let currentSide: 'left' | 'right' = 'left';
   let currentRunCount = 0;
-  let bubblesSinceRichCard = 0;
+  let bubblesSinceSpecialCard = 0;
   let bubblesSinceSeparator = 0;
-  let nextCardInterval = 3 + (hashSeed(`${seedBase}:init`) % 3); // 3..5 lines
+  let nextCardInterval = 2 + (hashSeed(`${seedBase}:init`) % 2); // 2..3 normal bubbles before next special card
   let nextSeparatorInterval = 6 + (hashSeed(`${seedBase}:sep`) % 4); // 6..9 lines
   let lastRichCardSide: 'left' | 'right' = 'right';
+  let lastMusicCardSide: 'left' | 'right' = 'left';
+  let lastMusicPaletteIndex = -1;
   let cardCount = 0;
+  let richCardCount = 0;
+  let musicCardCount = 0;
 
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i]!;
@@ -141,46 +234,83 @@ export function buildChatConversation(doc: LyricsDocument): ChatBubbleDescriptor
       bubblesSinceSeparator += 1;
     }
 
-    // Distribute Rich Map Cards both on opening, natural musical breaks, and organically every 3–5 bubbles
-    const shouldPromoteToRichCard =
+    // Distribute Rich Map Cards & Apple Music Share Cards across opening, musical breaks, and organically every 2–4 bubbles
+    const shouldPromoteToSpecialCard =
       i === 0 ||
-      (gapFromPrevMs >= 950 && bubblesSinceRichCard >= 2) ||
-      bubblesSinceRichCard >= nextCardInterval;
+      (gapFromPrevMs >= 1300 && bubblesSinceSpecialCard >= 1) ||
+      (gapFromPrevMs >= 950 && bubblesSinceSpecialCard >= 2) ||
+      bubblesSinceSpecialCard >= nextCardInterval;
 
-    if (shouldPromoteToRichCard) {
+    if (shouldPromoteToSpecialCard) {
+      let cardKind: 'rich_card' | 'music_card';
+      if (i === 0 || richCardCount === 0) {
+        cardKind = 'rich_card';
+      } else if (musicCardCount === 0 || richCardCount > musicCardCount) {
+        cardKind = 'music_card';
+      } else if (musicCardCount > richCardCount) {
+        cardKind = 'rich_card';
+      } else {
+        cardKind = (lineHash & 8) === 0 ? 'rich_card' : 'music_card';
+      }
+
+      const randomSide: 'left' | 'right' = (lineHash & 1) === 0 ? 'left' : 'right';
       let cardSide: 'left' | 'right';
-      if (i === 0) {
-        cardSide = (lineHash & 1) === 0 ? 'left' : 'right';
+      if (cardKind === 'music_card') {
+        cardSide =
+          musicCardCount === 0
+            ? 'right'
+            : randomSide === lastMusicCardSide && (musicCardCount % 2 === 1 || (lineHash & 2) === 0)
+              ? lastMusicCardSide === 'left'
+                ? 'right'
+                : 'left'
+              : randomSide;
+      } else if (i === 0) {
+        cardSide = randomSide;
       } else {
         // Vary left/right organically while avoiding trapping all map cards on one side
-        const randomSide: 'left' | 'right' = (lineHash & 1) === 0 ? 'left' : 'right';
         cardSide =
-          randomSide === lastRichCardSide && (cardCount % 2 === 1 || (lineHash & 2) === 0)
+          randomSide === lastRichCardSide && (richCardCount % 2 === 1 || (lineHash & 2) === 0)
             ? lastRichCardSide === 'left'
               ? 'right'
               : 'left'
             : randomSide;
       }
 
+      let musicPaletteIndex = 0;
+      if (cardKind === 'music_card') {
+        musicPaletteIndex =
+          (musicCardCount + ((lineHash >>> 9) % MUSIC_CARD_PALETTES.length)) %
+          MUSIC_CARD_PALETTES.length;
+        if (musicPaletteIndex === lastMusicPaletteIndex) {
+          musicPaletteIndex = (musicPaletteIndex + 1) % MUSIC_CARD_PALETTES.length;
+        }
+        lastMusicPaletteIndex = musicPaletteIndex;
+        lastMusicCardSide = cardSide;
+        musicCardCount += 1;
+      } else {
+        lastRichCardSide = cardSide;
+        richCardCount += 1;
+      }
+
       result.push({
         lineIndex: i,
         line,
-        kind: 'rich_card',
+        kind: cardKind,
         side: cardSide,
         isFirstInGroup: true,
         isLastInGroup: true,
         gapFromPrevMs,
         timestampLabel: formatPlaybackMmSs(line.startTimeMs),
-        mapVariant: (cardCount + (lineHash % 3)) % 3,
+        mapVariant: (richCardCount + (lineHash % 3)) % 3,
+        musicPaletteIndex,
         sessionSeparator,
       });
 
-      lastRichCardSide = cardSide;
       cardCount += 1;
       currentSide = cardSide === 'left' ? 'right' : 'left';
       currentRunCount = 0;
-      bubblesSinceRichCard = 0;
-      nextCardInterval = 3 + ((lineHash >>> 3) % 3); // next map card after 3..5 bubbles
+      bubblesSinceSpecialCard = 0;
+      nextCardInterval = 2 + ((lineHash >>> 3) % 2); // next special card after 2..3 normal bubbles
       continue;
     }
 
@@ -190,8 +320,8 @@ export function buildChatConversation(doc: LyricsDocument): ChatBubbleDescriptor
       trimmed.startsWith('(') && !prevTrimmed.startsWith('(');
     const maxRunOnSide = 1 + ((lineHash >>> 5) % 2); // 1 or 2 bubbles per turn
 
-    if (bubblesSinceRichCard === 0 || sessionSeparator) {
-      // First normal bubble after a map card or chat separator starts cleanly on varied side
+    if (bubblesSinceSpecialCard === 0 || sessionSeparator) {
+      // First normal bubble after a special card or chat separator starts cleanly on varied side
       currentSide = (lineHash & 1) === 0 ? 'left' : 'right';
       currentRunCount = 1;
     } else if (
@@ -205,7 +335,7 @@ export function buildChatConversation(doc: LyricsDocument): ChatBubbleDescriptor
       currentRunCount += 1;
     }
 
-    bubblesSinceRichCard += 1;
+    bubblesSinceSpecialCard += 1;
     result.push({
       lineIndex: i,
       line,
@@ -216,6 +346,7 @@ export function buildChatConversation(doc: LyricsDocument): ChatBubbleDescriptor
       gapFromPrevMs,
       timestampLabel: formatPlaybackMmSs(line.startTimeMs),
       mapVariant: 0,
+      musicPaletteIndex: 0,
       sessionSeparator,
     });
   }
@@ -223,18 +354,20 @@ export function buildChatConversation(doc: LyricsDocument): ChatBubbleDescriptor
   // Compute consecutive group boundaries so only the trailing bubble before a switch/separator draws a curved iOS tail
   for (let i = 0; i < result.length; i += 1) {
     const curr = result[i]!;
-    if (curr.kind === 'rich_card') continue;
+    if (curr.kind === 'rich_card' || curr.kind === 'music_card') continue;
     const prev = i > 0 ? result[i - 1] : undefined;
     const next = i < result.length - 1 ? result[i + 1] : undefined;
 
     curr.isFirstInGroup =
       !prev ||
       prev.kind === 'rich_card' ||
+      prev.kind === 'music_card' ||
       prev.side !== curr.side ||
       Boolean(curr.sessionSeparator);
     curr.isLastInGroup =
       !next ||
       next.kind === 'rich_card' ||
+      next.kind === 'music_card' ||
       next.side !== curr.side ||
       Boolean(next.sessionSeparator);
   }

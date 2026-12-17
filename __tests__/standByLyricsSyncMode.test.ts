@@ -1252,14 +1252,17 @@ describe('StandBy Lyrics Panel 4-Mode Sync & Hierarchy Resolver', () => {
       retrievedAt: Date.now(),
     };
 
-    // 1. Conversation builder distributes random left/right Rich Map Cards across entire track
+    // 1. Conversation builder distributes random left/right Rich Map Cards & Apple Music cards across entire track
     // even when inter-line gaps are short, plus alternating left/right bubble groups
     const conversation = buildChatConversation(chatDoc);
     expect(conversation).toHaveLength(6);
     expect(conversation[0]?.kind).toBe('rich_card');
-    expect(conversation[5]?.kind).toBe('rich_card'); // >= 950ms pause gap promotes another Rich Card
+    // At least one more special card (Music Share / Map) appears organically across the verse
+    expect(
+      conversation.slice(1).some(b => b.kind === 'music_card' || b.kind === 'rich_card'),
+    ).toBe(true);
 
-    // Build a 14-line continuous song (uniform 100ms gaps) -> must still spawn both left & right map cards
+    // Build a 14-line continuous song (uniform 100ms gaps) -> must spawn both Map & Music Share cards across left/right
     const continuousSong: LyricsDocument = {
       ...chatDoc,
       id: 'continuous_14_lines',
@@ -1272,9 +1275,18 @@ describe('StandBy Lyrics Panel 4-Mode Sync & Hierarchy Resolver', () => {
     };
     const continuousConvo = buildChatConversation(continuousSong);
     const mapCards = continuousConvo.filter(b => b.kind === 'rich_card');
-    expect(mapCards.length).toBeGreaterThanOrEqual(3);
+    const musicCards = continuousConvo.filter(b => b.kind === 'music_card');
+    expect(mapCards.length).toBeGreaterThanOrEqual(2);
+    expect(musicCards.length).toBeGreaterThanOrEqual(2);
     expect(mapCards.some(c => c.side === 'left')).toBe(true);
     expect(mapCards.some(c => c.side === 'right')).toBe(true);
+    expect(musicCards.some(c => c.side === 'left')).toBe(true);
+    expect(musicCards.some(c => c.side === 'right')).toBe(true);
+    for (let i = 1; i < musicCards.length; i += 1) {
+      expect(musicCards[i]!.musicPaletteIndex).not.toBe(
+        musicCards[i - 1]!.musicPaletteIndex,
+      );
+    }
     expect(continuousConvo.some(b => b.kind === 'incoming')).toBe(true);
     expect(continuousConvo.some(b => b.kind === 'outgoing')).toBe(true);
     // In-between session time / New Chat separators also trigger organically across tracks
@@ -1289,6 +1301,8 @@ describe('StandBy Lyrics Panel 4-Mode Sync & Hierarchy Resolver', () => {
     const line3TestID =
       line3Descriptor.kind === 'rich_card'
         ? `chat-rich-card-${line3Descriptor.side}-3`
+        : line3Descriptor.kind === 'music_card'
+        ? `chat-music-card-${line3Descriptor.side}-3`
         : `chat-bubble-${line3Descriptor.kind}-3`;
 
     // 2. Selecting Chat in LyricsAnimationStudio activates 'chat_messages'
@@ -1365,12 +1379,13 @@ describe('StandBy Lyrics Panel 4-Mode Sync & Hierarchy Resolver', () => {
       expect(bubble1).toHaveLength(1);
       expect(detailPill).toHaveLength(1);
 
-      // Map card watermark shows "Maps" brand icon/label (not "♫ Spotify")
+      // Map card watermark shows "Maps" brand icon/label (not "♫ Spotify") and omits lyrics provider details
       const mapBadges = richCard0[0]!.findAll(
         n => n.type === View && n.props.testID === 'chat-map-brand-badge',
       );
       expect(mapBadges).toHaveLength(1);
       expect(extractText(mapBadges[0]!.children)).toBe('Maps');
+      expect(extractText(richCard0[0]!.children)).not.toContain('LRCLIB');
 
       // Entering active bubble applies initial cross-tilt rotation bounce
       const bubble1Transform = StyleSheet.flatten(bubble1[0]!.props.style)?.transform;
@@ -1699,6 +1714,142 @@ describe('StandBy Lyrics Panel 4-Mode Sync & Hierarchy Resolver', () => {
         useMusicStore.getState().setSession(null);
       });
       jest.useRealTimers();
+    }
+  });
+
+  it('renders Apple Music share music_card with live song title, artist/album fallback, timestamp, play button, and varied palettes while keeping Map Cards free of provider text', () => {
+    const extractText = (item: any): string => {
+      if (typeof item === 'string' || typeof item === 'number') return String(item);
+      if (Array.isArray(item)) return item.map(extractText).join('');
+      if (item && item.children) return extractText(item.children);
+      return '';
+    };
+
+    const songDoc: LyricsDocument = {
+      id: 'music_card_song',
+      title: 'Time Has Told Me',
+      artist: 'Nick Drake',
+      album: 'Five Leaves Left',
+      durationMs: 60000,
+      language: 'en',
+      syncLevel: 'line',
+      provider: 'lrclib',
+      confidence: 1,
+      plainLyrics: 'Time has told me',
+      lines: [
+        {index: 0, text: 'Line zero map opener', startTimeMs: 1000, endTimeMs: 4000},
+        {index: 1, text: 'Line one regular', startTimeMs: 4200, endTimeMs: 8000},
+        {index: 2, text: 'Line two regular', startTimeMs: 8200, endTimeMs: 12000},
+        {index: 3, text: 'Time has told me', startTimeMs: 23000, endTimeMs: 27000},
+        {index: 4, text: 'Line four regular', startTimeMs: 27200, endTimeMs: 31000},
+        {index: 5, text: 'Line five regular', startTimeMs: 31200, endTimeMs: 35000},
+        {index: 6, text: 'Second card line', startTimeMs: 35200, endTimeMs: 39000},
+        {index: 7, text: 'Line seven regular', startTimeMs: 39200, endTimeMs: 43000},
+        {index: 8, text: 'Line eight regular', startTimeMs: 43200, endTimeMs: 47000},
+        {index: 9, text: 'Third card line', startTimeMs: 47200, endTimeMs: 51000},
+      ],
+      retrievedAt: Date.now(),
+    };
+
+    const convo = buildChatConversation(songDoc);
+    const musicCard = convo.find(b => b.kind === 'music_card');
+    expect(musicCard).toBeDefined();
+
+    useMusicStore.getState().setSession({
+      sessionId: 'music-card-session',
+      packageName: 'com.apple.android.music',
+      appName: 'Apple Music',
+      title: 'Time Has Told Me',
+      artist: 'Nick Drake',
+      album: 'Five Leaves Left',
+      artworkUri: null,
+      durationMs: 60000,
+      positionMs: 52000,
+      isPlaying: false,
+      playbackState: 'paused',
+      playbackSpeed: 1,
+      canPlay: true,
+      canPause: true,
+      canSkipNext: true,
+      canSkipPrevious: true,
+      canSeek: true,
+      updatedAt: Date.now(),
+    });
+    useLyricsStore.getState().setDocument(songDoc, 'line');
+    useLyricsStore.getState().updatePosition(52000, 'line');
+
+    let tree: renderer.ReactTestRenderer | null = null;
+    try {
+      act(() => {
+        tree = renderer.create(
+          React.createElement(SynchronizedLyricsView, {
+            document: useLyricsStore.getState().document,
+            syncState: useLyricsStore.getState().syncState,
+            styleSettings: useSettingsStore.getState().lyricsStyle,
+            presentation: 'chat_messages',
+            displayMode: 'line',
+          }),
+        );
+      });
+
+      const cardNode = tree!.root.find(
+        n =>
+          n.type === View &&
+          n.props.testID === `chat-music-card-${musicCard!.side}-${musicCard!.lineIndex}`,
+      );
+      const cardText = extractText(cardNode.children);
+      expect(cardText).toContain('Time Has Told Me');
+      expect(cardText).toContain('Nick Drake');
+      expect(cardText).toContain('Music');
+      expect(cardText).toContain(musicCard!.timestampLabel);
+
+      // Play icon button exists inside music_card
+      const playBtn = cardNode.find(
+        n =>
+          n.type === Pressable &&
+          n.props.testID === `chat-music-card-play-${musicCard!.lineIndex}`,
+      );
+      expect(playBtn).toBeTruthy();
+
+      // Map card excludes LRCLIB lyrics source provider detail
+      const mapCard0 = tree!.root.find(
+        n =>
+          n.type === View &&
+          n.props.testID === `chat-rich-card-${convo[0]!.side}-0`,
+      );
+      expect(extractText(mapCard0.children)).not.toContain('LRCLIB');
+
+      // When artist is missing, falls back to Album name ('Five Leaves Left')
+      act(() => {
+        useMusicStore.getState().setSession({
+          ...useMusicStore.getState().session!,
+          artist: '',
+          album: 'Five Leaves Left',
+        });
+        tree!.update(
+          React.createElement(SynchronizedLyricsView, {
+            document: {...songDoc, artist: ''},
+            syncState: useLyricsStore.getState().syncState,
+            styleSettings: useSettingsStore.getState().lyricsStyle,
+            presentation: 'chat_messages',
+            displayMode: 'line',
+          }),
+        );
+      });
+
+      const updatedCardText = extractText(
+        tree!.root.find(
+          n =>
+            n.type === View &&
+            n.props.testID === `chat-music-card-${musicCard!.side}-${musicCard!.lineIndex}`,
+        ).children,
+      );
+      expect(updatedCardText).toContain('Five Leaves Left');
+    } finally {
+      if (tree) act(() => tree!.unmount());
+      act(() => {
+        useMusicStore.getState().setSession(null);
+      });
     }
   });
 });
