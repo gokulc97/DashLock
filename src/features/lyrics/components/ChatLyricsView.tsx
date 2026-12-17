@@ -34,7 +34,13 @@ import {useSystemStore} from '@/app/store/useSystemStore';
 import {useSafeInsets} from '@/core/hooks/useSafeInsets';
 import {useTheme} from '@/core/theme/ThemeContext';
 import {LyricsDisplayMode, LyricsStyleSettings} from '@/core/types';
-import {ActiveSyncState, LyricsDocument, LyricSyllable, LyricWord} from '../models/lyrics';
+import {
+  ActiveSyncState,
+  LyricLine,
+  LyricsDocument,
+  LyricSyllable,
+  LyricWord,
+} from '../models/lyrics';
 import {resolveLyricsColorsForMode} from '../synchronization/lyricsColorResolver';
 import {resolveLyricsFontFamily} from '../synchronization/lyricsFontResolver';
 import {resolveLyricsHierarchyForDisplay} from '../synchronization/lyricsHierarchyResolver';
@@ -43,7 +49,6 @@ import {computeSyncState} from '../synchronization/syncEngine';
 import {
   buildChatConversation,
   ChatBubbleDescriptor,
-  findNextChatBoundaryMs,
   formatChatDayTimeStamp,
   formatMusicSourceLabel,
   formatPlaybackMmSs,
@@ -54,7 +59,7 @@ import {
 
 interface ChatLyricsViewProps {
   document: LyricsDocument | null;
-  syncState: ActiveSyncState;
+  syncState?: ActiveSyncState;
   styleSettings: LyricsStyleSettings;
   displayMode: LyricsDisplayMode;
   isLoading?: boolean;
@@ -62,7 +67,7 @@ interface ChatLyricsViewProps {
   compact?: boolean;
 }
 
-const MAX_RENDERED_HISTORY_BUBBLES = 36;
+const MAX_RENDERED_HISTORY_BUBBLES = 20;
 const SCROLL_AWAY_OFFSET_PX = 40;
 
 const MAP_ROUTE_VARIANTS: readonly string[] = [
@@ -78,8 +83,49 @@ const MAP_PIN_COORDS: ReadonlyArray<{cx: number; cy: number}> = [
 ];
 
 /**
- * Crisp curved iMessage bottom corner tail rendered flush at the outer bubble edge
- * without overlapping the interior text box (prevents Android alpha overlap seams).
+ * Finds the next word/syllable/phoneme boundary strictly within a single active line
+ * so intra-line animations never trigger list-wide re-renders.
+ */
+function findNextLineBoundaryMs(
+  line: LyricLine,
+  words: LyricWord[],
+  posMs: number,
+  displayMode: LyricsDisplayMode,
+): number | null {
+  let candidate: number | null = null;
+  const pick = (ms: number | undefined) => {
+    if (ms === undefined || ms <= posMs) return;
+    if (candidate === null || ms < candidate) candidate = ms;
+  };
+
+  pick(line.endTimeMs);
+  if (displayMode !== 'line') {
+    for (const w of words) {
+      pick(w.startTimeMs);
+      pick(w.endTimeMs);
+      if (displayMode === 'syllable' && w.syllables) {
+        for (const s of w.syllables) {
+          pick(s.startTimeMs);
+          pick(s.endTimeMs);
+        }
+      }
+      if (displayMode === 'phoneme' && w.syllables) {
+        for (const s of w.syllables) {
+          if (s.phonemes) {
+            for (const p of s.phonemes) {
+              pick(p.startTimeMs);
+              pick(p.endTimeMs);
+            }
+          }
+        }
+      }
+    }
+  }
+  return candidate;
+}
+
+/**
+ * Crisp curved iMessage bottom corner tail rendered flush at the outer bubble edge.
  */
 const ChatBubbleTail: React.FC<{
   side: 'left' | 'right';
@@ -105,55 +151,92 @@ const ChatBubbleTail: React.FC<{
 });
 
 /**
- * Animated radar / beat locator beacon rendered inside Rich Context Card headers.
+ * Radar beacon rendered inside Rich Context Cards; animates ONLY when card is active
+ * to avoid background GPU animation loops on historical cards.
  */
-const RadarBeaconPulse: React.FC<{accentColor: string}> = React.memo(
-  ({accentColor}) => {
-    const pulse = useSharedValue(0);
+const RadarBeaconPulse: React.FC<{
+  accentColor: string;
+  animate: boolean;
+}> = React.memo(({accentColor, animate}) => {
+  const pulse = useSharedValue(0);
 
-    useEffect(() => {
+  useEffect(() => {
+    if (!animate) {
       pulse.value = 0;
-      pulse.value = withRepeat(
-        withTiming(1, {duration: 2100, easing: Easing.inOut(Easing.quad)}),
-        -1,
-        false,
-      );
-    }, [pulse]);
-
-    const ringStyle = useAnimatedStyle(() => {
-      'worklet';
-      const p = pulse.value;
-      return {
-        opacity: Math.max(0, 0.55 * (1 - p)),
-        transform: [{scale: 0.55 + p * 1.35}],
-      };
-    });
-
-    return (
-      <View pointerEvents="none" style={styles.radarCenter}>
-        <Animated.View
-          style={[
-            styles.radarPulseRing,
-            {borderColor: accentColor, backgroundColor: 'rgba(10, 132, 255, 0.22)'},
-            ringStyle,
-          ]}
-        />
-        <View
-          style={[
-            styles.radarOuterDot,
-            {borderColor: '#FFFFFF', backgroundColor: '#0A84FF'},
-          ]}
-        />
-      </View>
+      return;
+    }
+    pulse.value = 0;
+    pulse.value = withRepeat(
+      withTiming(1, {duration: 2100, easing: Easing.inOut(Easing.quad)}),
+      -1,
+      false,
     );
-  },
-);
+  }, [animate, pulse]);
+
+  const ringStyle = useAnimatedStyle(() => {
+    'worklet';
+    if (!animate) {
+      return {opacity: 0.25, transform: [{scale: 0.9}]};
+    }
+    const p = pulse.value;
+    return {
+      opacity: Math.max(0, 0.55 * (1 - p)),
+      transform: [{scale: 0.55 + p * 1.35}],
+    };
+  });
+
+  return (
+    <View pointerEvents="none" style={styles.radarCenter}>
+      <Animated.View
+        style={[
+          styles.radarPulseRing,
+          {borderColor: accentColor, backgroundColor: 'rgba(10, 132, 255, 0.22)'},
+          ringStyle,
+        ]}
+      />
+      <View
+        style={[
+          styles.radarOuterDot,
+          {borderColor: '#FFFFFF', backgroundColor: '#0A84FF'},
+        ]}
+      />
+    </View>
+  );
+});
 
 /**
- * Individual syllable revealed smoothly on UI thread as the singer hits that syllable,
- * joined seamlessly without hyphens or gaps into its natural word cluster.
+ * Memoized top gradient vignette mask so SVG gradients never re-render during lyrics ticks.
  */
-interface ChatAnimatedSyllableProps {
+const ChatTopFadeMask: React.FC<{
+  height: number;
+  fadeMaskColor: string;
+  hasExternalBgEffect: boolean;
+}> = React.memo(({height, fadeMaskColor, hasExternalBgEffect}) => {
+  const topFadeId = useId().replace(/[^a-zA-Z0-9_]/g, '_');
+  return (
+    <View pointerEvents="none" style={[styles.topFadeMask, {height}]}>
+      <Svg width="100%" height="100%" preserveAspectRatio="none">
+        <Defs>
+          <LinearGradient id={`topFade-${topFadeId}`} x1="0" y1="0" x2="0" y2="1">
+            <Stop
+              offset="0%"
+              stopColor={fadeMaskColor}
+              stopOpacity={hasExternalBgEffect ? '0.78' : '0.96'}
+            />
+            <Stop offset="58%" stopColor={fadeMaskColor} stopOpacity="0.54" />
+            <Stop offset="100%" stopColor={fadeMaskColor} stopOpacity="0" />
+          </LinearGradient>
+        </Defs>
+        <Rect width="100%" height="100%" fill={`url(#topFade-${topFadeId})`} />
+      </Svg>
+    </View>
+  );
+});
+
+/**
+ * Individual syllable revealed smoothly on UI thread inside the active bubble.
+ */
+const ChatAnimatedSyllable: React.FC<{
   syllable: LyricSyllable;
   isCurrent: boolean;
   isSettledInitial: boolean;
@@ -163,9 +246,7 @@ interface ChatAnimatedSyllableProps {
   textColor: string;
   activeTextColor: string;
   glowColor: string;
-}
-
-const ChatAnimatedSyllable: React.FC<ChatAnimatedSyllableProps> = React.memo(
+}> = React.memo(
   ({
     syllable,
     isCurrent,
@@ -231,17 +312,14 @@ const ChatAnimatedSyllable: React.FC<ChatAnimatedSyllableProps> = React.memo(
 );
 
 /**
- * Individual word token animated cleanly on UI thread with pop-in scale overshoot (`0.78 -> 1.15 -> 1.0`).
- * In `syllable` mode, streams each syllable individually like smooth live typing without hyphens.
+ * Active word / syllable streaming token rendered strictly for the single active line.
  */
-interface ChatAnimatedWordProps {
+const ChatAnimatedWord: React.FC<{
   lineIndex: number;
   word: LyricWord;
   wordIndex: number;
   totalWords: number;
   isCurrentWord: boolean;
-  isBubblePast: boolean;
-  isPlain: boolean;
   posMs: number;
   displayMode: LyricsDisplayMode;
   fontSize: number;
@@ -249,17 +327,13 @@ interface ChatAnimatedWordProps {
   textColor: string;
   activeTextColor: string;
   glowColor: string;
-}
-
-const ChatAnimatedWord: React.FC<ChatAnimatedWordProps> = React.memo(
+}> = React.memo(
   ({
     lineIndex,
     word,
     wordIndex,
     totalWords,
     isCurrentWord,
-    isBubblePast,
-    isPlain,
     posMs,
     displayMode,
     fontSize,
@@ -268,7 +342,7 @@ const ChatAnimatedWord: React.FC<ChatAnimatedWordProps> = React.memo(
     activeTextColor,
     glowColor,
   }) => {
-    const startSettled = isBubblePast || isPlain || displayMode === 'line';
+    const startSettled = displayMode === 'line';
     const reveal = useSharedValue(startSettled ? 1 : 0);
 
     const wordDurMs = Math.max(80, word.endTimeMs - word.startTimeMs);
@@ -276,8 +350,6 @@ const ChatAnimatedWord: React.FC<ChatAnimatedWordProps> = React.memo(
 
     const isSyllableStreaming =
       displayMode === 'syllable' &&
-      !isBubblePast &&
-      !isPlain &&
       Boolean(word.syllables && word.syllables.length > 1);
 
     useEffect(() => {
@@ -313,14 +385,13 @@ const ChatAnimatedWord: React.FC<ChatAnimatedWordProps> = React.memo(
     const trailingSpace = wordIndex < totalWords - 1 ? ' ' : '';
     const lineHeight = Math.round(fontSize * 1.28);
 
-    // Smooth syllable-by-syllable kinetic typing (NO hyphens, NO gaps between syllables)
     if (isSyllableStreaming && word.syllables) {
       const revealedSylCount = getRevealedSyllableCount(
         word,
         posMs,
         displayMode,
-        isBubblePast,
-        isPlain,
+        false,
+        false,
       );
       const visibleSyllables = word.syllables.slice(0, revealedSylCount);
 
@@ -357,7 +428,7 @@ const ChatAnimatedWord: React.FC<ChatAnimatedWordProps> = React.memo(
       );
     }
 
-    const highlightNow = !isBubblePast && isCurrentWord && displayMode !== 'line';
+    const highlightNow = isCurrentWord && displayMode !== 'line';
 
     return (
       <Animated.View style={[styles.wordInlineWrapper, animatedWordStyle]}>
@@ -383,17 +454,221 @@ const ChatAnimatedWord: React.FC<ChatAnimatedWordProps> = React.memo(
 );
 
 /**
- * Smooth entrance animation for each arriving bubble or left/right Rich Map Card.
+ * Lightweight settled bubble body for already-completed bubbles (`isPast` / `isPlain`).
+ * Renders a single native `<Text>` with zero word worklets so scrolling and navigation stay instant.
  */
-interface ChatBubbleRowProps {
+const ChatSettledBubbleBody: React.FC<{
+  line: LyricLine;
+  fontSize: number;
+  fontFamily?: string;
+  textColor: string;
+}> = React.memo(({line, fontSize, fontFamily, textColor}) => {
+  const lineHeight = Math.round(fontSize * 1.28);
+  return (
+    <Text
+      style={[
+        styles.wordText,
+        {
+          fontSize,
+          lineHeight,
+          fontFamily,
+          color: textColor,
+          fontWeight: '600',
+        },
+      ]}>
+      {line.text}
+    </Text>
+  );
+});
+
+/**
+ * Isolated active-line streaming controller: subscribes to playback ticks strictly for
+ * the ONE currently singing bubble so FlatList and historical bubbles never re-render on intra-line ticks.
+ */
+const ChatActiveBubbleBody: React.FC<{
+  descriptor: ChatBubbleDescriptor;
+  displayMode: LyricsDisplayMode;
+  fontSize: number;
+  fontFamily?: string;
+  textColor: string;
+  activeHighlightColor: string;
+  glowColor: string;
+  fallbackSyncState?: ActiveSyncState;
+}> = React.memo(
+  ({
+    descriptor,
+    displayMode,
+    fontSize,
+    fontFamily,
+    textColor,
+    activeHighlightColor,
+    glowColor,
+    fallbackSyncState,
+  }) => {
+    const session = useMusicStore(s => s.session);
+    const storeLastPositionMs = useLyricsStore(s => s.lastPositionMs);
+    const lyricsSyncOffsetMs = useSettingsStore(s => s.lyricsSyncOffsetMs);
+    const [boundaryTick, setBoundaryTick] = useState(0);
+
+    const words = useMemo(
+      () => resolveBubbleWords(descriptor.line),
+      [descriptor.line],
+    );
+
+    const nowMs = session?.isPlaying ? Date.now() : 0;
+    void boundaryTick;
+
+    let posMs = storeLastPositionMs;
+    if (session) {
+      posMs = lyricsPlaybackSynchronizer.computeCurrentPositionMs(
+        {
+          positionMs: session.positionMs,
+          isPlaying: session.isPlaying,
+          playbackSpeed: session.playbackSpeed,
+          updatedAt: session.updatedAt,
+          syncOffsetMs: lyricsSyncOffsetMs,
+        },
+        session.isPlaying ? nowMs : session.updatedAt,
+      );
+    } else if (
+      storeLastPositionMs === 0 &&
+      fallbackSyncState &&
+      fallbackSyncState.lineIndex === descriptor.lineIndex
+    ) {
+      const word = words[fallbackSyncState.wordIndex];
+      if (word) {
+        posMs =
+          word.startTimeMs +
+          Math.max(0, word.endTimeMs - word.startTimeMs) * fallbackSyncState.wordProgress;
+      } else {
+        posMs = descriptor.line.startTimeMs;
+      }
+    }
+
+    useEffect(() => {
+      if (!session?.isPlaying) return;
+      const nextMs = findNextLineBoundaryMs(
+        descriptor.line,
+        words,
+        posMs,
+        displayMode,
+      );
+      if (nextMs === null) return;
+      const speed = session.playbackSpeed > 0 ? session.playbackSpeed : 1;
+      const waitMs = Math.max(
+        10,
+        Math.min(700, Math.round((nextMs - posMs) / speed) + 10),
+      );
+      const timer = setTimeout(() => setBoundaryTick(t => t + 1), waitMs);
+      return () => clearTimeout(timer);
+    }, [
+      session?.isPlaying,
+      session?.playbackSpeed,
+      descriptor.line,
+      words,
+      posMs,
+      displayMode,
+    ]);
+
+    const revealedCount = useMemo(
+      () => getRevealedWordCount(words, posMs, displayMode, false, false),
+      [words, posMs, displayMode],
+    );
+    const visibleWords = useMemo(
+      () => words.slice(0, revealedCount),
+      [words, revealedCount],
+    );
+
+    const phonemeTokens = useMemo(() => {
+      if (displayMode !== 'phoneme') return [];
+      const out: Array<{key: string; symbol: string; active: boolean; done: boolean}> = [];
+      for (let wIdx = 0; wIdx < visibleWords.length; wIdx += 1) {
+        const w = visibleWords[wIdx]!;
+        if (!w.syllables) continue;
+        for (let sIdx = 0; sIdx < w.syllables.length; sIdx += 1) {
+          const syl = w.syllables[sIdx]!;
+          if (!syl.phonemes) continue;
+          for (let pIdx = 0; pIdx < syl.phonemes.length; pIdx += 1) {
+            const ph = syl.phonemes[pIdx]!;
+            const active = posMs >= ph.startTimeMs && posMs < ph.endTimeMs;
+            const done = posMs >= ph.endTimeMs;
+            out.push({
+              key: ph.id ?? `${wIdx}-${sIdx}-${pIdx}`,
+              symbol: ph.ipa || ph.symbol,
+              active,
+              done,
+            });
+          }
+        }
+      }
+      return out.slice(-14);
+    }, [displayMode, visibleWords, posMs]);
+
+    return (
+      <>
+        <View style={styles.wordsFlow}>
+          {visibleWords.map((word, wIdx) => {
+            const isCurrentWord =
+              displayMode !== 'line' &&
+              ((posMs >= word.startTimeMs && posMs < word.endTimeMs) ||
+                (wIdx === revealedCount - 1 && posMs >= word.startTimeMs));
+
+            return (
+              <ChatAnimatedWord
+                key={word.id ?? `${descriptor.lineIndex}-w-${wIdx}`}
+                lineIndex={descriptor.lineIndex}
+                word={word}
+                wordIndex={wIdx}
+                totalWords={visibleWords.length}
+                isCurrentWord={isCurrentWord}
+                posMs={posMs}
+                displayMode={displayMode}
+                fontSize={fontSize}
+                fontFamily={fontFamily}
+                textColor={textColor}
+                activeTextColor={activeHighlightColor}
+                glowColor={glowColor}
+              />
+            );
+          })}
+        </View>
+
+        {phonemeTokens.length > 0 ? (
+          <Text style={styles.phonemeRowText}>
+            {phonemeTokens.map((ph, idx) => (
+              <Text
+                key={ph.key}
+                style={{
+                  color: ph.active
+                    ? '#FFFFFF'
+                    : ph.done
+                    ? 'rgba(255,255,255,0.82)'
+                    : 'rgba(255,255,255,0.45)',
+                  fontWeight: ph.active ? '800' : '600',
+                }}>
+                /{ph.symbol}/{idx < phonemeTokens.length - 1 ? ' ' : ''}
+              </Text>
+            ))}
+          </Text>
+        ) : null}
+      </>
+    );
+  },
+);
+
+/**
+ * Memoized Chat row: past bubbles stay frozen without worklet overhead, while the
+ * active row runs localized word/syllable streaming.
+ */
+const ChatBubbleRow: React.FC<{
   descriptor: ChatBubbleDescriptor;
   isActive: boolean;
   isPast: boolean;
   isAgedOut: boolean;
   isPlain: boolean;
-  posMs: number;
   displayMode: LyricsDisplayMode;
-  styleSettings: LyricsStyleSettings;
+  showRomanized: boolean;
+  showTranslation: boolean;
   fontSize: number;
   fontFamily?: string;
   compact: boolean;
@@ -407,18 +682,17 @@ interface ChatBubbleRowProps {
   syncLevelLabel: string;
   activeTextColor: string;
   glowColor: string;
-}
-
-const ChatBubbleRow: React.FC<ChatBubbleRowProps> = React.memo(
+  fallbackSyncState?: ActiveSyncState;
+}> = React.memo(
   ({
     descriptor,
     isActive,
     isPast,
     isAgedOut,
     isPlain,
-    posMs,
     displayMode,
-    styleSettings,
+    showRomanized,
+    showTranslation,
     fontSize,
     fontFamily,
     compact,
@@ -432,6 +706,7 @@ const ChatBubbleRow: React.FC<ChatBubbleRowProps> = React.memo(
     syncLevelLabel,
     activeTextColor,
     glowColor,
+    fallbackSyncState,
   }) => {
     const gradId = useId().replace(/[^a-zA-Z0-9_]/g, '_');
     const rowEnter = useSharedValue(isPast || isPlain ? 1 : 0);
@@ -450,7 +725,7 @@ const ChatBubbleRow: React.FC<ChatBubbleRowProps> = React.memo(
 
     useEffect(() => {
       bubbleDim.value = withTiming(isAgedOut ? 0.56 : 1, {
-        duration: 240,
+        duration: 220,
         easing: Easing.inOut(Easing.quad),
       });
     }, [isAgedOut, bubbleDim]);
@@ -465,16 +740,6 @@ const ChatBubbleRow: React.FC<ChatBubbleRowProps> = React.memo(
         transform: [{translateY: 10 * inv * inv}, {scale}],
       };
     });
-
-    const words = useMemo(() => resolveBubbleWords(descriptor.line), [descriptor.line]);
-    const revealedCount = useMemo(
-      () => getRevealedWordCount(words, posMs, displayMode, isPast, isPlain),
-      [words, posMs, displayMode, isPast, isPlain],
-    );
-    const visibleWords = useMemo(
-      () => words.slice(0, revealedCount),
-      [words, revealedCount],
-    );
 
     const isOutgoing = descriptor.kind === 'outgoing';
     const isRichCard = descriptor.kind === 'rich_card';
@@ -512,7 +777,6 @@ const ChatBubbleRow: React.FC<ChatBubbleRowProps> = React.memo(
         ? 'rgba(15, 23, 42, 0.10)'
         : 'rgba(255, 255, 255, 0.09)';
 
-    // Clean, compact iMessage spacing without excessive empty voids
     const spacingBottom = isRichCard
       ? compact
         ? 9
@@ -525,62 +789,24 @@ const ChatBubbleRow: React.FC<ChatBubbleRowProps> = React.memo(
       ? 3
       : 4;
 
-    // Collect IPA phoneme stream when in PHONEME mode
-    const phonemeTokens = useMemo(() => {
-      if (displayMode !== 'phoneme' || isPast) return [];
-      const out: Array<{key: string; symbol: string; active: boolean; done: boolean}> = [];
-      for (let wIdx = 0; wIdx < visibleWords.length; wIdx += 1) {
-        const w = visibleWords[wIdx]!;
-        if (!w.syllables) continue;
-        for (let sIdx = 0; sIdx < w.syllables.length; sIdx += 1) {
-          const syl = w.syllables[sIdx]!;
-          if (!syl.phonemes) continue;
-          for (let pIdx = 0; pIdx < syl.phonemes.length; pIdx += 1) {
-            const ph = syl.phonemes[pIdx]!;
-            const active = posMs >= ph.startTimeMs && posMs < ph.endTimeMs;
-            const done = posMs >= ph.endTimeMs;
-            out.push({
-              key: ph.id ?? `${wIdx}-${sIdx}-${pIdx}`,
-              symbol: ph.ipa || ph.symbol,
-              active,
-              done,
-            });
-          }
-        }
-      }
-      return out.slice(-14);
-    }, [displayMode, isPast, visibleWords, posMs]);
-
-    const renderedWordsFlow = (
-      <View style={styles.wordsFlow}>
-        {visibleWords.map((word, wIdx) => {
-          const isCurrentWord =
-            isActive &&
-            displayMode !== 'line' &&
-            ((posMs >= word.startTimeMs && posMs < word.endTimeMs) ||
-              (wIdx === revealedCount - 1 && posMs >= word.startTimeMs));
-
-          return (
-            <ChatAnimatedWord
-              key={word.id ?? `${descriptor.lineIndex}-w-${wIdx}`}
-              lineIndex={descriptor.lineIndex}
-              word={word}
-              wordIndex={wIdx}
-              totalWords={visibleWords.length}
-              isCurrentWord={isCurrentWord}
-              isBubblePast={isPast}
-              isPlain={isPlain}
-              posMs={posMs}
-              displayMode={displayMode}
-              fontSize={isRichCard ? fontSize + 1 : fontSize}
-              fontFamily={fontFamily}
-              textColor={settledTextColor}
-              activeTextColor={activeHighlightColor}
-              glowColor={glowColor}
-            />
-          );
-        })}
-      </View>
+    const textContent = isActive && !isPlain ? (
+      <ChatActiveBubbleBody
+        descriptor={descriptor}
+        displayMode={displayMode}
+        fontSize={isRichCard ? fontSize + 1 : fontSize}
+        fontFamily={fontFamily}
+        textColor={settledTextColor}
+        activeHighlightColor={activeHighlightColor}
+        glowColor={glowColor}
+        fallbackSyncState={fallbackSyncState}
+      />
+    ) : (
+      <ChatSettledBubbleBody
+        line={descriptor.line}
+        fontSize={isRichCard ? fontSize + 1 : fontSize}
+        fontFamily={fontFamily}
+        textColor={settledTextColor}
+      />
     );
 
     if (isRichCard) {
@@ -592,7 +818,6 @@ const ChatBubbleRow: React.FC<ChatBubbleRowProps> = React.memo(
       return (
         <Animated.View
           testID={`chat-rich-card-${descriptor.side}-${descriptor.lineIndex}`}
-          needsOffscreenAlphaCompositing
           style={[
             styles.rowWrapper,
             isRightSide ? styles.alignRight : styles.alignLeft,
@@ -617,9 +842,9 @@ const ChatBubbleRow: React.FC<ChatBubbleRowProps> = React.memo(
                 <Image
                   testID="chat-rich-card-artwork"
                   source={{uri: artworkUri}}
-                  style={StyleSheet.absoluteFillObject}
+                  style={[StyleSheet.absoluteFillObject, {opacity: 0.42}]}
                   resizeMode="cover"
-                  blurRadius={2}
+                  fadeDuration={0}
                 />
               ) : null}
               <Svg
@@ -633,12 +858,12 @@ const ChatBubbleRow: React.FC<ChatBubbleRowProps> = React.memo(
                     <Stop
                       offset="0%"
                       stopColor={isRightSide ? '#0A2D6B' : '#0A1A3A'}
-                      stopOpacity={artworkUri ? '0.76' : '1'}
+                      stopOpacity={artworkUri ? '0.72' : '1'}
                     />
                     <Stop
                       offset="100%"
                       stopColor={isRightSide ? '#061A42' : '#060E20'}
-                      stopOpacity={artworkUri ? '0.86' : '1'}
+                      stopOpacity={artworkUri ? '0.84' : '1'}
                     />
                   </LinearGradient>
                   <RadialGradient id={`nodeGlow-${gradId}`} cx="50%" cy="50%" r="45%">
@@ -682,7 +907,10 @@ const ChatBubbleRow: React.FC<ChatBubbleRowProps> = React.memo(
                 />
               </Svg>
 
-              <RadarBeaconPulse accentColor={isRightSide ? '#38BDF8' : accentColor} />
+              <RadarBeaconPulse
+                accentColor={isRightSide ? '#38BDF8' : accentColor}
+                animate={isActive}
+              />
 
               <View style={styles.richBannerTopRight}>
                 <Text style={styles.richPillText}>
@@ -695,9 +923,9 @@ const ChatBubbleRow: React.FC<ChatBubbleRowProps> = React.memo(
             </View>
 
             <View style={[styles.richCardBody, compact && styles.richCardBodyCompact]}>
-              {renderedWordsFlow}
+              {textContent}
 
-              {styleSettings.showTranslation && descriptor.line.translation ? (
+              {showTranslation && descriptor.line.translation ? (
                 <Text style={[styles.subCaptionText, {color: secondaryColor}]}>
                   {descriptor.line.translation}
                 </Text>
@@ -726,7 +954,6 @@ const ChatBubbleRow: React.FC<ChatBubbleRowProps> = React.memo(
     return (
       <Animated.View
         testID={`chat-bubble-${descriptor.kind}-${descriptor.lineIndex}`}
-        needsOffscreenAlphaCompositing
         style={[
           styles.rowWrapper,
           isOutgoing ? styles.alignRight : styles.alignLeft,
@@ -751,28 +978,9 @@ const ChatBubbleRow: React.FC<ChatBubbleRowProps> = React.memo(
             <ChatBubbleTail side={descriptor.side} color={bubbleBg} />
           ) : null}
 
-          {renderedWordsFlow}
+          {textContent}
 
-          {phonemeTokens.length > 0 ? (
-            <Text style={styles.phonemeRowText}>
-              {phonemeTokens.map((ph, idx) => (
-                <Text
-                  key={ph.key}
-                  style={{
-                    color: ph.active
-                      ? '#FFFFFF'
-                      : ph.done
-                      ? 'rgba(255,255,255,0.82)'
-                      : 'rgba(255,255,255,0.45)',
-                    fontWeight: ph.active ? '800' : '600',
-                  }}>
-                  /{ph.symbol}/{idx < phonemeTokens.length - 1 ? ' ' : ''}
-                </Text>
-              ))}
-            </Text>
-          ) : null}
-
-          {styleSettings.showRomanized && descriptor.line.romanized ? (
+          {showRomanized && descriptor.line.romanized ? (
             <Text
               style={[
                 styles.subCaptionText,
@@ -782,7 +990,7 @@ const ChatBubbleRow: React.FC<ChatBubbleRowProps> = React.memo(
             </Text>
           ) : null}
 
-          {styleSettings.showTranslation && descriptor.line.translation ? (
+          {showTranslation && descriptor.line.translation ? (
             <Text
               style={[
                 styles.subCaptionText,
@@ -804,8 +1012,7 @@ const ChatBubbleRow: React.FC<ChatBubbleRowProps> = React.memo(
 );
 
 /**
- * Animated iMessage typing indicator bubble (`• • •`) displayed cleanly
- * between vocal phrases or before the opening lyric line arrives.
+ * Animated iMessage typing indicator bubble (`• • •`).
  */
 const ChatTypingIndicatorBubble: React.FC<{
   side: 'left' | 'right';
@@ -857,7 +1064,6 @@ const ChatTypingIndicatorBubble: React.FC<{
   return (
     <View
       testID="chat-typing-indicator"
-      needsOffscreenAlphaCompositing
       style={[
         styles.rowWrapper,
         isOutgoing ? styles.alignRight : styles.alignLeft,
@@ -882,404 +1088,511 @@ const ChatTypingIndicatorBubble: React.FC<{
 });
 
 /**
- * DashLock Chat Lyrics Style — Inverted-list messaging feed that keeps the newest bubble
- * and full Rich Map Cards permanently locked at the bottom unless the user manually scrolls up.
- * Tapping `↓ Scroll to bottom` snaps back to offset 0 and maintains bottom follow smoothly.
+ * Self-contained bottom typing indicator accessory at offset 0 so vocal-gap typing
+ * transitions never re-render the FlatList items.
  */
-export const ChatLyricsView: React.FC<ChatLyricsViewProps> = ({
-  document,
-  syncState,
-  styleSettings,
-  displayMode,
-  isLoading,
-  error,
-  compact = false,
-}) => {
-  const theme = useTheme();
-  const insets = useSafeInsets();
-  const isLightTheme = theme.mode === 'light';
-  const session = useMusicStore(s => s.session);
-  const audioOutput = useSystemStore(s => s.audioOutput);
-  const visualEffects = useSettingsStore(s => s.visualEffects);
-  const lyricsSyncOffsetMs = useSettingsStore(s => s.lyricsSyncOffsetMs);
-  const storeLastPositionMs = useLyricsStore(s => s.lastPositionMs);
-
-  const flatListRef = useRef<FlatList<ChatBubbleDescriptor>>(null);
-  const [showScrollToBottom, setShowScrollToBottom] = useState(false);
-  const [boundaryTick, setBoundaryTick] = useState(0);
-  const [dayTimeHeader] = useState(() => formatChatDayTimeStamp());
-  const topFadeId = useId().replace(/[^a-zA-Z0-9_]/g, '_');
-
-  const resolved = useMemo(
-    () => resolveLyricsHierarchyForDisplay(document, displayMode),
-    [document, displayMode],
-  );
-  const activeDoc = resolved.resolvedDoc;
-  const isPlain = activeDoc?.syncLevel === 'plain';
-
-  const nowMs = session?.isPlaying ? Date.now() : 0;
-  void boundaryTick;
-
-  let effectivePosMs = storeLastPositionMs;
-  if (session) {
-    effectivePosMs = lyricsPlaybackSynchronizer.computeCurrentPositionMs(
-      {
-        positionMs: session.positionMs,
-        isPlaying: session.isPlaying,
-        playbackSpeed: session.playbackSpeed,
-        updatedAt: session.updatedAt,
-        syncOffsetMs: lyricsSyncOffsetMs,
-      },
-      session.isPlaying ? nowMs : session.updatedAt,
-    );
-  } else if (
-    activeDoc &&
-    storeLastPositionMs === 0 &&
-    syncState.lineIndex >= 0
-  ) {
-    const line = activeDoc.lines[syncState.lineIndex];
-    const word = line?.words?.[syncState.wordIndex];
-    if (word) {
-      effectivePosMs =
-        word.startTimeMs +
-        Math.max(0, word.endTimeMs - word.startTimeMs) * syncState.wordProgress;
-    } else if (line) {
-      effectivePosMs = line.startTimeMs;
-    }
-  }
-
-  const liveSync = useMemo(() => {
-    if (!activeDoc) return syncState;
-    return computeSyncState(activeDoc, effectivePosMs);
-  }, [activeDoc, effectivePosMs, syncState]);
-
-  const effectiveLineIdx =
-    !session && storeLastPositionMs === 0 && syncState.lineIndex >= 0
-      ? syncState.lineIndex
-      : liveSync.lineIndex;
-
-  const conversation = useMemo(
-    () => (activeDoc ? buildChatConversation(activeDoc) : []),
-    [activeDoc],
-  );
-
-  // Schedule exact boundary wakeups with +10ms safety padding so Android timers always wake >= boundaryMs
-  useEffect(() => {
-    if (!session?.isPlaying || !activeDoc || isPlain) return;
-    const nextMs = findNextChatBoundaryMs(
-      activeDoc,
-      effectivePosMs,
-      liveSync,
-      displayMode,
-    );
-    if (nextMs === null) return;
-    const speed = session.playbackSpeed > 0 ? session.playbackSpeed : 1;
-    const waitMs = Math.max(
-      10,
-      Math.min(900, Math.round((nextMs - effectivePosMs) / speed) + 10),
-    );
-    const timer = setTimeout(() => setBoundaryTick(t => t + 1), waitMs);
-    return () => clearTimeout(timer);
-  }, [
-    session?.isPlaying,
-    session?.playbackSpeed,
-    activeDoc,
+const ChatBottomTypingAccessory: React.FC<{
+  activeLine?: LyricLine;
+  nextDescriptor?: ChatBubbleDescriptor;
+  firstLineStartMs: number;
+  visibleCount: number;
+  isPlain: boolean;
+  isLightTheme: boolean;
+  mutedColor: string;
+}> = React.memo(
+  ({
+    activeLine,
+    nextDescriptor,
+    firstLineStartMs,
+    visibleCount,
     isPlain,
-    effectivePosMs,
-    liveSync,
-    displayMode,
-  ]);
+    isLightTheme,
+    mutedColor,
+  }) => {
+    const isPlaying = useMusicStore(s => Boolean(s.session?.isPlaying));
+    const positionMs = useMusicStore(s => s.session?.positionMs ?? 0);
+    const updatedAt = useMusicStore(s => s.session?.updatedAt ?? 0);
+    const speed = useMusicStore(s => s.session?.playbackSpeed ?? 1);
+    const syncOffsetMs = useSettingsStore(s => s.lyricsSyncOffsetMs);
+    const [, setTick] = useState(0);
 
-  // Reset scroll position to bottom (offset 0 in inverted FlatList) whenever track changes
-  useEffect(() => {
-    setShowScrollToBottom(false);
-    flatListRef.current?.scrollToOffset({offset: 0, animated: false});
-  }, [document]);
+    const posMs = lyricsPlaybackSynchronizer.computeCurrentPositionMs({
+      positionMs,
+      isPlaying,
+      playbackSpeed: speed,
+      updatedAt,
+      syncOffsetMs,
+    });
 
-  const handleScroll = useCallback(
-    (e: NativeSyntheticEvent<NativeScrollEvent>) => {
-      const offsetY = e.nativeEvent.contentOffset.y;
-      const scrolledUp = offsetY > SCROLL_AWAY_OFFSET_PX;
-      setShowScrollToBottom(prev => (prev === scrolledUp ? prev : scrolledUp));
-    },
-    [],
-  );
+    const showGapTyping =
+      !isPlain &&
+      isPlaying &&
+      Boolean(nextDescriptor) &&
+      (visibleCount === 0 ||
+        (activeLine !== undefined &&
+          posMs >= activeLine.endTimeMs + 40 &&
+          nextDescriptor!.line.startTimeMs - posMs > 180));
 
-  const handleScrollToBottomPress = useCallback(() => {
-    setShowScrollToBottom(false);
-    flatListRef.current?.scrollToOffset({offset: 0, animated: true});
-  }, []);
+    useEffect(() => {
+      if (!isPlaying || isPlain || !activeLine || !nextDescriptor) return;
+      const triggerAt = activeLine.endTimeMs + 45;
+      if (posMs >= triggerAt) return;
+      if (nextDescriptor.line.startTimeMs - activeLine.endTimeMs <= 260) return;
+      const waitMs = Math.max(20, Math.round((triggerAt - posMs) / (speed || 1)));
+      const t = setTimeout(() => setTick(v => v + 1), waitMs);
+      return () => clearTimeout(t);
+    }, [isPlaying, isPlain, activeLine, nextDescriptor, posMs, speed]);
 
-  if (isLoading) {
-    return (
-      <View style={styles.centerBox}>
-        <Text style={[styles.statusText, {color: theme.accent}]}>
-          Searching lyrics providers…
-        </Text>
-      </View>
-    );
-  }
+    if (showGapTyping && nextDescriptor) {
+      return (
+        <ChatTypingIndicatorBubble
+          side={nextDescriptor.side}
+          isLightTheme={isLightTheme}
+        />
+      );
+    }
 
-  if (!activeDoc || activeDoc.lines.length === 0) {
-    return (
-      <View style={styles.centerBox}>
-        <Text style={[styles.statusText, {color: theme.textSecondary}]}>
-          {error || 'Detecting song… Play music to view Chat lyrics'}
-        </Text>
-      </View>
-    );
-  }
+    if (visibleCount === 0 && !isPlain) {
+      return (
+        <View style={styles.readyIntroBox}>
+          <ChatTypingIndicatorBubble side="left" isLightTheme={isLightTheme} />
+          <Text style={[styles.readySubText, {color: mutedColor}]}>
+            Waiting for vocal entry ({formatPlaybackMmSs(firstLineStartMs)})
+          </Text>
+        </View>
+      );
+    }
 
-  const visibleCount = isPlain
-    ? conversation.length
-    : effectiveLineIdx >= 0
-    ? Math.min(conversation.length, effectiveLineIdx + 1)
-    : 0;
-  const windowStart = isPlain
-    ? 0
-    : Math.max(0, visibleCount - MAX_RENDERED_HISTORY_BUBBLES);
-  const renderedBubbles = conversation.slice(windowStart, visibleCount);
-  // Inverted order places newest active bubble / map card directly at offset 0 (visual bottom)
-  const invertedBubbles = [...renderedBubbles].reverse();
+    return null;
+  },
+);
 
-  const currentBubbleLine =
-    effectiveLineIdx >= 0 ? activeDoc.lines[effectiveLineIdx] : undefined;
-  const nextBubbleDescriptor =
-    visibleCount < conversation.length ? conversation[visibleCount] : undefined;
-  const showGapTyping =
-    !isPlain &&
-    Boolean(session?.isPlaying) &&
-    Boolean(nextBubbleDescriptor) &&
-    (effectiveLineIdx < 0 ||
-      (currentBubbleLine !== undefined &&
-        effectivePosMs >= currentBubbleLine.endTimeMs + 40 &&
-        nextBubbleDescriptor!.line.startTimeMs - effectivePosMs > 180));
-
-  const resolvedColors = resolveLyricsColorsForMode(
+/**
+ * DashLock Chat Lyrics Style — Inverted-list messaging feed optimized so ONLY the single
+ * active bubble runs intra-line streaming while historical bubbles, Map Cards, and controls
+ * remain zero-cost and 100% responsive.
+ */
+export const ChatLyricsView: React.FC<ChatLyricsViewProps> = React.memo(
+  ({
+    document,
+    syncState: syncStateProp,
     styleSettings,
     displayMode,
-    isLightTheme,
-    true,
-  );
+    isLoading,
+    error,
+    compact = false,
+  }) => {
+    const theme = useTheme();
+    const insets = useSafeInsets();
+    const isLightTheme = theme.mode === 'light';
 
-  const fontSize = compact
-    ? Math.max(15, Math.min(20, styleSettings.fontSize - 8))
-    : Math.max(18, Math.min(25, styleSettings.fontSize - 4));
+    // Select strictly coarse scalar session fields so 10Hz ticks NEVER re-render FlatList
+    const sessionPackage = useMusicStore(s => s.session?.packageName);
+    const sessionTitle = useMusicStore(s => s.session?.title);
+    const sessionArtist = useMusicStore(s => s.session?.artist);
+    const sessionAlbum = useMusicStore(s => s.session?.album);
+    const sessionArtworkUri = useMusicStore(s => s.session?.artworkUri);
+    const sessionIsPlaying = useMusicStore(s => Boolean(s.session?.isPlaying));
+    const sessionPosMs = useMusicStore(s => s.session?.positionMs ?? 0);
+    const sessionUpdatedAt = useMusicStore(s => s.session?.updatedAt ?? 0);
+    const sessionSpeed = useMusicStore(s => s.session?.playbackSpeed ?? 1);
 
-  const sourceAppLabel = formatMusicSourceLabel(
-    session?.packageName,
-    activeDoc.provider,
-  );
-  const albumOrArtistLabel =
-    session?.album || activeDoc.album || session?.artist || activeDoc.artist || 'Unknown Track';
-  const providerLabel = activeDoc.provider ? activeDoc.provider.toUpperCase() : 'DASHLOCK';
-  const audioRouteLabel = audioOutput.bluetoothCodec
-    ? `${audioOutput.deviceName} · ${audioOutput.bluetoothCodec}`
-    : audioOutput.deviceName || '';
-  const syncLevelLabel = displayMode.toUpperCase();
+    const storeLineIndex = useLyricsStore(s => s.syncState.lineIndex);
+    const lyricsSyncOffsetMs = useSettingsStore(s => s.lyricsSyncOffsetMs);
+    const audioDeviceName = useSystemStore(s => s.audioOutput.deviceName);
+    const audioCodec = useSystemStore(s => s.audioOutput.bluetoothCodec);
+    const effectsEnabled = useSettingsStore(s => s.visualEffects.enabled);
+    const effectsType = useSettingsStore(s => s.visualEffects.effectType);
 
-  const hasExternalBgEffect =
-    visualEffects.enabled && visualEffects.effectType !== 'none';
-  const canvasBg = isLightTheme
-    ? '#F2F2F7'
-    : hasExternalBgEffect
-    ? 'transparent'
-    : '#000000';
-  const fadeMaskColor = isLightTheme ? '#F2F2F7' : '#000000';
+    const flatListRef = useRef<FlatList<ChatBubbleDescriptor>>(null);
+    const [showScrollToBottom, setShowScrollToBottom] = useState(false);
+    const [, setLineAdvanceTick] = useState(0);
+    const [dayTimeHeader] = useState(() => formatChatDayTimeStamp());
 
-  const renderBubbleItem = ({item: desc}: ListRenderItemInfo<ChatBubbleDescriptor>) => {
-    const isActive = !isPlain && desc.lineIndex === effectiveLineIdx;
-    const isPast = isPlain || desc.lineIndex < effectiveLineIdx;
-    const isAgedOut =
-      !isPlain &&
-      effectiveLineIdx >= 0 &&
-      desc.lineIndex <= effectiveLineIdx - 4;
-    const bubbleFontFamily = resolveLyricsFontFamily(
-      styleSettings.fontFamily,
-      desc.line.text,
-      activeDoc.language,
+    const resolved = useMemo(
+      () => resolveLyricsHierarchyForDisplay(document, displayMode),
+      [document, displayMode],
+    );
+    const activeDoc = resolved.resolvedDoc;
+    const isPlain = activeDoc?.syncLevel === 'plain';
+
+    // Also compute exact lineIndex directly so line transitions trigger right at nextLine.startTimeMs
+    const computedLineIdx = useMemo(() => {
+      if (!activeDoc) return -1;
+      if (syncStateProp && !sessionPackage && storeLineIndex < 0) {
+        return syncStateProp.lineIndex;
+      }
+      if (!sessionIsPlaying) {
+        return syncStateProp?.lineIndex ?? storeLineIndex;
+      }
+      const pos = lyricsPlaybackSynchronizer.computeCurrentPositionMs({
+        positionMs: sessionPosMs,
+        isPlaying: true,
+        playbackSpeed: sessionSpeed,
+        updatedAt: sessionUpdatedAt,
+        syncOffsetMs: lyricsSyncOffsetMs,
+      });
+      return computeSyncState(activeDoc, pos).lineIndex;
+    }, [
+      activeDoc,
+      syncStateProp,
+      sessionPackage,
+      storeLineIndex,
+      sessionIsPlaying,
+      sessionPosMs,
+      sessionSpeed,
+      sessionUpdatedAt,
+      lyricsSyncOffsetMs,
+    ]);
+
+    const effectiveLineIdx =
+      syncStateProp && syncStateProp.lineIndex >= 0 && !sessionPackage && storeLineIndex < 0
+        ? syncStateProp.lineIndex
+        : Math.max(storeLineIndex, computedLineIdx);
+
+    const conversation = useMemo(
+      () => (activeDoc ? buildChatConversation(activeDoc) : []),
+      [activeDoc],
+    );
+
+    // Schedule wake strictly at next LINE startTimeMs while playing
+    useEffect(() => {
+      if (!sessionIsPlaying || !activeDoc || isPlain) return;
+      const nextIdx = effectiveLineIdx + 1;
+      if (nextIdx >= activeDoc.lines.length) return;
+      const nextLine = activeDoc.lines[nextIdx];
+      if (!nextLine) return;
+      const nowPos = lyricsPlaybackSynchronizer.computeCurrentPositionMs({
+        positionMs: sessionPosMs,
+        isPlaying: true,
+        playbackSpeed: sessionSpeed,
+        updatedAt: sessionUpdatedAt,
+        syncOffsetMs: lyricsSyncOffsetMs,
+      });
+      if (nextLine.startTimeMs <= nowPos) return;
+      const waitMs = Math.max(
+        16,
+        Math.round((nextLine.startTimeMs - nowPos) / (sessionSpeed || 1)) + 8,
+      );
+      const t = setTimeout(() => setLineAdvanceTick(v => v + 1), waitMs);
+      return () => clearTimeout(t);
+    }, [
+      sessionIsPlaying,
+      activeDoc,
+      isPlain,
+      effectiveLineIdx,
+      sessionPosMs,
+      sessionSpeed,
+      sessionUpdatedAt,
+      lyricsSyncOffsetMs,
+    ]);
+
+    // Reset scroll position to bottom (offset 0 in inverted FlatList) whenever track changes
+    useEffect(() => {
+      setShowScrollToBottom(false);
+      flatListRef.current?.scrollToOffset({offset: 0, animated: false});
+    }, [document]);
+
+    const handleScroll = useCallback(
+      (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+        const offsetY = e.nativeEvent.contentOffset.y;
+        const scrolledUp = offsetY > SCROLL_AWAY_OFFSET_PX;
+        setShowScrollToBottom(prev => (prev === scrolledUp ? prev : scrolledUp));
+      },
+      [],
+    );
+
+    const handleScrollToBottomPress = useCallback(() => {
+      setShowScrollToBottom(false);
+      flatListRef.current?.scrollToOffset({offset: 0, animated: true});
+    }, []);
+
+    const visibleCount = isPlain
+      ? conversation.length
+      : effectiveLineIdx >= 0
+      ? Math.min(conversation.length, effectiveLineIdx + 1)
+      : 0;
+    const windowStart = isPlain
+      ? 0
+      : Math.max(0, visibleCount - MAX_RENDERED_HISTORY_BUBBLES);
+
+    // Memoize data array so intra-line word/syllable updates keep identical array identity
+    const invertedBubbles = useMemo(
+      () => conversation.slice(windowStart, visibleCount).reverse(),
+      [conversation, windowStart, visibleCount],
+    );
+
+    const resolvedColors = useMemo(
+      () => resolveLyricsColorsForMode(styleSettings, displayMode, isLightTheme, true),
+      [styleSettings, displayMode, isLightTheme],
+    );
+
+    const fontSize = compact
+      ? Math.max(15, Math.min(20, styleSettings.fontSize - 8))
+      : Math.max(18, Math.min(25, styleSettings.fontSize - 4));
+
+    const sourceAppLabel = formatMusicSourceLabel(
+      sessionPackage,
+      activeDoc?.provider,
+    );
+    const albumOrArtistLabel =
+      sessionAlbum ||
+      activeDoc?.album ||
+      sessionArtist ||
+      activeDoc?.artist ||
+      'Unknown Track';
+    const providerLabel = activeDoc?.provider
+      ? activeDoc.provider.toUpperCase()
+      : 'DASHLOCK';
+    const audioRouteLabel = audioCodec
+      ? `${audioDeviceName} · ${audioCodec}`
+      : audioDeviceName || '';
+    const syncLevelLabel = displayMode.toUpperCase();
+
+    const docLanguage = activeDoc?.language;
+
+    const renderBubbleItem = useCallback(
+      ({item: desc}: ListRenderItemInfo<ChatBubbleDescriptor>) => {
+        const isActive = !isPlain && desc.lineIndex === effectiveLineIdx;
+        const isPast = isPlain || desc.lineIndex < effectiveLineIdx;
+        const isAgedOut =
+          !isPlain &&
+          effectiveLineIdx >= 0 &&
+          desc.lineIndex <= effectiveLineIdx - 4;
+        const bubbleFontFamily = resolveLyricsFontFamily(
+          styleSettings.fontFamily,
+          desc.line.text,
+          docLanguage,
+        );
+
+        return (
+          <ChatBubbleRow
+            descriptor={desc}
+            isActive={isActive}
+            isPast={isPast}
+            isAgedOut={isAgedOut}
+            isPlain={isPlain}
+            displayMode={displayMode}
+            showRomanized={styleSettings.showRomanized}
+            showTranslation={styleSettings.showTranslation}
+            fontSize={fontSize}
+            fontFamily={bubbleFontFamily}
+            compact={compact}
+            isLightTheme={isLightTheme}
+            accentColor={theme.accent}
+            sourceAppLabel={sourceAppLabel}
+            albumOrArtistLabel={albumOrArtistLabel}
+            providerLabel={providerLabel}
+            artworkUri={sessionArtworkUri}
+            audioRouteLabel={audioCodec || audioDeviceName || ''}
+            syncLevelLabel={`${syncLevelLabel} SYNC`}
+            activeTextColor={resolvedColors.activeColor}
+            glowColor={resolvedColors.glowColor}
+            fallbackSyncState={isActive ? syncStateProp : undefined}
+          />
+        );
+      },
+      [
+        isPlain,
+        effectiveLineIdx,
+        styleSettings.fontFamily,
+        styleSettings.showRomanized,
+        styleSettings.showTranslation,
+        docLanguage,
+        displayMode,
+        fontSize,
+        compact,
+        isLightTheme,
+        theme.accent,
+        sourceAppLabel,
+        albumOrArtistLabel,
+        providerLabel,
+        sessionArtworkUri,
+        audioCodec,
+        audioDeviceName,
+        syncLevelLabel,
+        resolvedColors.activeColor,
+        resolvedColors.glowColor,
+        syncStateProp,
+      ],
+    );
+
+    const keyExtractor = useCallback(
+      (item: ChatBubbleDescriptor) =>
+        `${item.line.id ?? item.lineIndex}-${item.line.startTimeMs}`,
+      [],
+    );
+
+    const contentContainerStyle = useMemo(
+      () => [
+        styles.scrollContent,
+        {
+          paddingTop: compact ? 10 : Math.max(16, insets.bottom + 10),
+          paddingBottom: compact ? 14 : Math.max(70, insets.top + 54),
+          paddingLeft: compact ? 12 : Math.max(20, insets.left + 12),
+          paddingRight: compact ? 12 : Math.max(20, insets.right + 12),
+        },
+      ],
+      [compact, insets.bottom, insets.top, insets.left, insets.right],
+    );
+
+    if (isLoading) {
+      return (
+        <View style={styles.centerBox}>
+          <Text style={[styles.statusText, {color: theme.accent}]}>
+            Searching lyrics providers…
+          </Text>
+        </View>
+      );
+    }
+
+    if (!activeDoc || activeDoc.lines.length === 0) {
+      return (
+        <View style={styles.centerBox}>
+          <Text style={[styles.statusText, {color: theme.textSecondary}]}>
+            {error || 'Detecting song… Play music to view Chat lyrics'}
+          </Text>
+        </View>
+      );
+    }
+
+    const activeLine =
+      effectiveLineIdx >= 0 ? activeDoc.lines[effectiveLineIdx] : undefined;
+    const nextDescriptor =
+      visibleCount < conversation.length ? conversation[visibleCount] : undefined;
+
+    const hasExternalBgEffect = effectsEnabled && effectsType !== 'none';
+    const canvasBg = isLightTheme
+      ? '#F2F2F7'
+      : hasExternalBgEffect
+      ? 'transparent'
+      : '#000000';
+    const fadeMaskColor = isLightTheme ? '#F2F2F7' : '#000000';
+
+    const bottomAccessory = (
+      <ChatBottomTypingAccessory
+        activeLine={activeLine}
+        nextDescriptor={nextDescriptor}
+        firstLineStartMs={activeDoc.lines[0]?.startTimeMs ?? 0}
+        visibleCount={visibleCount}
+        isPlain={isPlain}
+        isLightTheme={isLightTheme}
+        mutedColor={theme.textMuted}
+      />
+    );
+
+    const topConversationHeader = (
+      <View style={[styles.chatHeaderBlock, compact && styles.chatHeaderCompact]}>
+        <Text
+          style={[
+            styles.dayStampText,
+            {color: isLightTheme ? '#6B7280' : '#8E8E93'},
+          ]}>
+          {dayTimeHeader} · {sourceAppLabel}
+        </Text>
+        {!compact ? (
+          <View
+            testID="chat-session-detail-pill"
+            style={[
+              styles.contactPill,
+              {
+                backgroundColor: isLightTheme
+                  ? 'rgba(0,0,0,0.06)'
+                  : 'rgba(255,255,255,0.07)',
+                borderColor: isLightTheme
+                  ? 'rgba(0,0,0,0.08)'
+                  : 'rgba(255,255,255,0.08)',
+              },
+            ]}>
+            {sessionArtworkUri ? (
+              <Image
+                source={{uri: sessionArtworkUri}}
+                style={styles.contactAvatar}
+              />
+            ) : (
+              <View style={styles.contactAvatarFallback}>
+                <Text style={styles.contactAvatarGlyph}>♫</Text>
+              </View>
+            )}
+            <View style={styles.contactMetaCol}>
+              <Text
+                style={[
+                  styles.contactTitle,
+                  {color: isLightTheme ? '#111827' : '#F9FAFB'},
+                ]}
+                numberOfLines={1}>
+                {sessionTitle || activeDoc.title} — {sessionArtist || activeDoc.artist}
+              </Text>
+              <Text
+                style={[
+                  styles.contactSub,
+                  {color: isLightTheme ? '#4B5563' : '#9CA3AF'},
+                ]}
+                numberOfLines={1}>
+                {syncLevelLabel} SYNC · {providerLabel}
+                {audioRouteLabel ? ` · ${audioRouteLabel}` : ''}
+              </Text>
+            </View>
+          </View>
+        ) : null}
+      </View>
     );
 
     return (
-      <ChatBubbleRow
-        descriptor={desc}
-        isActive={isActive}
-        isPast={isPast}
-        isAgedOut={isAgedOut}
-        isPlain={isPlain}
-        posMs={effectivePosMs}
-        displayMode={displayMode}
-        styleSettings={styleSettings}
-        fontSize={fontSize}
-        fontFamily={bubbleFontFamily}
-        compact={compact}
-        isLightTheme={isLightTheme}
-        accentColor={theme.accent}
-        sourceAppLabel={sourceAppLabel}
-        albumOrArtistLabel={albumOrArtistLabel}
-        providerLabel={providerLabel}
-        artworkUri={session?.artworkUri}
-        audioRouteLabel={audioOutput.bluetoothCodec || audioOutput.deviceName || ''}
-        syncLevelLabel={`${syncLevelLabel} SYNC`}
-        activeTextColor={resolvedColors.activeColor}
-        glowColor={resolvedColors.glowColor}
-      />
-    );
-  };
-
-  // Visual bottom component (inverted ListHeaderComponent) for typing indicator / intro wait
-  const bottomAccessory =
-    showGapTyping && nextBubbleDescriptor ? (
-      <ChatTypingIndicatorBubble
-        side={nextBubbleDescriptor.side}
-        isLightTheme={isLightTheme}
-      />
-    ) : visibleCount === 0 ? (
-      <View style={styles.readyIntroBox}>
-        <ChatTypingIndicatorBubble side="left" isLightTheme={isLightTheme} />
-        <Text style={[styles.readySubText, {color: theme.textMuted}]}>
-          Waiting for vocal entry ({formatPlaybackMmSs(activeDoc.lines[0]?.startTimeMs ?? 0)})
-        </Text>
-      </View>
-    ) : null;
-
-  // Visual top conversation header (inverted ListFooterComponent)
-  const topConversationHeader = (
-    <View style={[styles.chatHeaderBlock, compact && styles.chatHeaderCompact]}>
-      <Text
-        style={[
-          styles.dayStampText,
-          {color: isLightTheme ? '#6B7280' : '#8E8E93'},
-        ]}>
-        {dayTimeHeader} · {sourceAppLabel}
-      </Text>
-      {!compact ? (
-        <View
-          testID="chat-session-detail-pill"
-          style={[
-            styles.contactPill,
-            {
-              backgroundColor: isLightTheme
-                ? 'rgba(0,0,0,0.06)'
-                : 'rgba(255,255,255,0.07)',
-              borderColor: isLightTheme
-                ? 'rgba(0,0,0,0.08)'
-                : 'rgba(255,255,255,0.08)',
-            },
-          ]}>
-          {session?.artworkUri ? (
-            <Image
-              source={{uri: session.artworkUri}}
-              style={styles.contactAvatar}
-            />
-          ) : (
-            <View style={styles.contactAvatarFallback}>
-              <Text style={styles.contactAvatarGlyph}>♫</Text>
-            </View>
-          )}
-          <View style={styles.contactMetaCol}>
-            <Text
-              style={[
-                styles.contactTitle,
-                {color: isLightTheme ? '#111827' : '#F9FAFB'},
-              ]}
-              numberOfLines={1}>
-              {session?.title || activeDoc.title} — {session?.artist || activeDoc.artist}
-            </Text>
-            <Text
-              style={[
-                styles.contactSub,
-                {color: isLightTheme ? '#4B5563' : '#9CA3AF'},
-              ]}
-              numberOfLines={1}>
-              {syncLevelLabel} SYNC · {providerLabel}
-              {audioRouteLabel ? ` · ${audioRouteLabel}` : ''}
-            </Text>
-          </View>
-        </View>
-      ) : null}
-    </View>
-  );
-
-  return (
-    <View
-      testID="chat-lyrics-view"
-      style={[styles.container, {backgroundColor: canvasBg}]}>
-      <FlatList
-        ref={flatListRef}
-        inverted
-        data={invertedBubbles}
-        keyExtractor={item => `${item.line.id ?? item.lineIndex}-${item.line.startTimeMs}`}
-        renderItem={renderBubbleItem}
-        ListHeaderComponent={bottomAccessory}
-        ListFooterComponent={topConversationHeader}
-        initialNumToRender={30}
-        maxToRenderPerBatch={14}
-        windowSize={9}
-        removeClippedSubviews={false}
-        keyboardShouldPersistTaps="handled"
-        scrollEventThrottle={32}
-        onScroll={handleScroll}
-        showsVerticalScrollIndicator={false}
-        style={styles.scroll}
-        contentContainerStyle={[
-          styles.scrollContent,
-          {
-            // Inverted List: paddingTop renders at visual BOTTOM, paddingBottom at visual TOP
-            paddingTop: compact ? 10 : Math.max(16, insets.bottom + 10),
-            paddingBottom: compact ? 14 : Math.max(76, insets.top + 60),
-            paddingLeft: compact ? 12 : Math.max(20, insets.left + 12),
-            paddingRight: compact ? 12 : Math.max(20, insets.right + 12),
-          },
-        ]}
-      />
-
-      {/* Shown ONLY when user manually scrolls up; clicking returns smoothly to bottom */}
-      {showScrollToBottom ? (
-        <View pointerEvents="box-none" style={styles.jumpPillOverlay}>
-          <Pressable
-            testID="chat-jump-to-live"
-            accessibilityRole="button"
-            accessibilityLabel="Scroll to bottom"
-            onPress={handleScrollToBottomPress}
-            style={[
-              styles.jumpPillBtn,
-              {
-                backgroundColor: isLightTheme
-                  ? 'rgba(255,255,255,0.95)'
-                  : 'rgba(28, 28, 32, 0.95)',
-                borderColor: isLightTheme
-                  ? 'rgba(10,132,255,0.35)'
-                  : 'rgba(10,132,255,0.55)',
-              },
-            ]}>
-            <Text style={styles.jumpPillText}>↓ Scroll to bottom</Text>
-          </Pressable>
-        </View>
-      ) : null}
-
-      {/* Top soft fade vignette matching Verci scrolling fade */}
       <View
-        pointerEvents="none"
-        style={[styles.topFadeMask, {height: compact ? 22 : 68}]}>
-        <Svg width="100%" height="100%" preserveAspectRatio="none">
-          <Defs>
-            <LinearGradient id={`topFade-${topFadeId}`} x1="0" y1="0" x2="0" y2="1">
-              <Stop
-                offset="0%"
-                stopColor={fadeMaskColor}
-                stopOpacity={hasExternalBgEffect ? '0.78' : '0.96'}
-              />
-              <Stop offset="58%" stopColor={fadeMaskColor} stopOpacity="0.54" />
-              <Stop offset="100%" stopColor={fadeMaskColor} stopOpacity="0" />
-            </LinearGradient>
-          </Defs>
-          <Rect width="100%" height="100%" fill={`url(#topFade-${topFadeId})`} />
-        </Svg>
+        testID="chat-lyrics-view"
+        style={[styles.container, {backgroundColor: canvasBg}]}>
+        <FlatList
+          ref={flatListRef}
+          inverted
+          data={invertedBubbles}
+          keyExtractor={keyExtractor}
+          renderItem={renderBubbleItem}
+          ListHeaderComponent={bottomAccessory}
+          ListFooterComponent={topConversationHeader}
+          initialNumToRender={12}
+          maxToRenderPerBatch={6}
+          windowSize={5}
+          keyboardShouldPersistTaps="handled"
+          scrollEventThrottle={48}
+          onScroll={handleScroll}
+          showsVerticalScrollIndicator={false}
+          style={styles.scroll}
+          contentContainerStyle={contentContainerStyle}
+        />
+
+        {showScrollToBottom ? (
+          <View pointerEvents="box-none" style={styles.jumpPillOverlay}>
+            <Pressable
+              testID="chat-jump-to-live"
+              accessibilityRole="button"
+              accessibilityLabel="Scroll to bottom"
+              onPress={handleScrollToBottomPress}
+              style={[
+                styles.jumpPillBtn,
+                {
+                  backgroundColor: isLightTheme
+                    ? 'rgba(255,255,255,0.95)'
+                    : 'rgba(28, 28, 32, 0.95)',
+                  borderColor: isLightTheme
+                    ? 'rgba(10,132,255,0.35)'
+                    : 'rgba(10,132,255,0.55)',
+                },
+              ]}>
+              <Text style={styles.jumpPillText}>↓ Scroll to bottom</Text>
+            </Pressable>
+          </View>
+        ) : null}
+
+        <ChatTopFadeMask
+          height={compact ? 22 : 64}
+          fadeMaskColor={fadeMaskColor}
+          hasExternalBgEffect={hasExternalBgEffect}
+        />
       </View>
-    </View>
-  );
-};
+    );
+  },
+);
 
 const styles = StyleSheet.create({
   container: {

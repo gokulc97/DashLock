@@ -24,7 +24,7 @@ import {SyllableText} from './SyllableText';
 
 interface SynchronizedLyricsViewProps {
   document: LyricsDocument | null;
-  syncState: ActiveSyncState;
+  syncState?: ActiveSyncState;
   styleSettings: LyricsStyleSettings;
   presentation: LyricsPresentationStyle;
   displayMode?: LyricsDisplayMode;
@@ -260,9 +260,26 @@ const AnimatedLyricLine = React.memo(AnimatedLyricLineInner, (prev, next) => {
   return prev.syncState === next.syncState;
 });
 
-export const SynchronizedLyricsView: React.FC<SynchronizedLyricsViewProps> = ({
+export const SynchronizedLyricsView: React.FC<SynchronizedLyricsViewProps> = props => {
+  if (props.presentation === 'chat_messages') {
+    return (
+      <ChatLyricsView
+        document={props.document}
+        syncState={props.syncState}
+        styleSettings={props.styleSettings}
+        displayMode={props.displayMode ?? 'word'}
+        isLoading={props.isLoading}
+        error={props.error}
+        compact={props.compact}
+      />
+    );
+  }
+  return <SynchronizedLyricsBody {...props} />;
+};
+
+const SynchronizedLyricsBody: React.FC<SynchronizedLyricsViewProps> = ({
   document,
-  syncState,
+  syncState: syncStateProp,
   styleSettings,
   presentation,
   displayMode = 'word',
@@ -270,6 +287,8 @@ export const SynchronizedLyricsView: React.FC<SynchronizedLyricsViewProps> = ({
   error,
   compact = false,
 }) => {
+  const storeSyncState = useLyricsStore(s => (syncStateProp ? null : s.syncState));
+  const syncState = syncStateProp ?? storeSyncState!;
   const theme = useTheme();
   const isLightTheme = theme.mode === 'light';
   const scrollRef = useRef<ScrollView>(null);
@@ -289,14 +308,13 @@ export const SynchronizedLyricsView: React.FC<SynchronizedLyricsViewProps> = ({
   );
 
   const isFocusMode = presentation === 'active_word';
-  const isChatMode = presentation === 'chat_messages';
 
   const resolved = useMemo(
     () =>
-      isFocusMode || isChatMode
+      isFocusMode
         ? {resolvedDoc: document, modeUnavailableReason: null}
         : resolveLyricsHierarchyForDisplay(document, displayMode),
-    [document, displayMode, isFocusMode, isChatMode],
+    [document, displayMode, isFocusMode],
   );
   const activeDoc = resolved.resolvedDoc;
 
@@ -368,20 +386,6 @@ export const SynchronizedLyricsView: React.FC<SynchronizedLyricsViewProps> = ({
         document={document}
         syncState={syncState}
         styleSettings={styleSettings}
-        isLoading={isLoading}
-        error={error}
-        compact={compact}
-      />
-    );
-  }
-
-  if (isChatMode) {
-    return (
-      <ChatLyricsView
-        document={document}
-        syncState={syncState}
-        styleSettings={styleSettings}
-        displayMode={displayMode}
         isLoading={isLoading}
         error={error}
         compact={compact}

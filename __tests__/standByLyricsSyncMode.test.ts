@@ -363,7 +363,7 @@ describe('StandBy Lyrics Panel 4-Mode Sync & Hierarchy Resolver', () => {
       }
     }
 
-    // 3. FullScreenLyricsScreen uses the EXACT SAME single text toggle & shared state (never 4 buttons!)
+    // 3. FullScreenLyricsScreen opens icon-based top bar + Hamburger menu with Lyrics Mode expander syncing shared state
     let fullScreenTree: renderer.ReactTestRenderer | null = null;
     const mockNav = {goBack: jest.fn(), navigate: jest.fn()} as any;
     const mockRoute = {key: 'FullScreenLyrics', name: 'FullScreenLyrics'} as any;
@@ -373,23 +373,34 @@ describe('StandBy Lyrics Panel 4-Mode Sync & Hierarchy Resolver', () => {
           React.createElement(FullScreenLyricsScreen, {navigation: mockNav, route: mockRoute}),
         );
       });
-      const fsModeToggle = () =>
-        fullScreenTree!.root
-          .findAllByType(Pressable)
-          .filter(n => n.props.accessibilityLabel === 'Lyrics synchronization mode');
-      expect(fsModeToggle()).toHaveLength(1);
-      // Starts in 'word' matching shared store state
-      expect(extractText(fsModeToggle()[0]!.children)).toBe('WORD');
+      const menuBtn = fullScreenTree!.root
+        .findAllByType(Pressable)
+        .find(n => n.props.testID === 'fullscreen-lyrics-menu');
+      expect(menuBtn).toBeTruthy();
+      act(() => menuBtn!.props.onPress());
 
-      // Tap once -> cycles WORD -> SYLLABLE, updates shared store state
-      act(() => fsModeToggle()[0]!.props.onPress());
+      const lyricsExpander = fullScreenTree!.root
+        .findAllByType(Pressable)
+        .find(n => n.props.testID === 'fullscreen-menu-lyrics-mode-expander');
+      expect(lyricsExpander).toBeTruthy();
+      expect(extractText(lyricsExpander!.children)).toContain('WORD');
+      act(() => lyricsExpander!.props.onPress());
+
+      // Tap SYLLABLE chip -> updates shared store state
+      const sylChip = fullScreenTree!.root
+        .findAllByType(Pressable)
+        .find(n => n.props.testID === 'menu-sync-mode-syllable');
+      expect(sylChip).toBeTruthy();
+      act(() => sylChip!.props.onPress());
       expect(useSettingsStore.getState().lyricsDisplayMode).toBe('syllable');
-      expect(extractText(fsModeToggle()[0]!.children)).toBe('SYLLABLE');
 
-      // Tap again -> cycles SYLLABLE -> PHONEME
-      act(() => fsModeToggle()[0]!.props.onPress());
+      // Tap PHONEME chip -> updates shared store state
+      const phnChip = fullScreenTree!.root
+        .findAllByType(Pressable)
+        .find(n => n.props.testID === 'menu-sync-mode-phoneme');
+      expect(phnChip).toBeTruthy();
+      act(() => phnChip!.props.onPress());
       expect(useSettingsStore.getState().lyricsDisplayMode).toBe('phoneme');
-      expect(extractText(fsModeToggle()[0]!.children)).toBe('PHONEME');
     } finally {
       if (fullScreenTree) {
         act(() => fullScreenTree!.unmount());
@@ -671,7 +682,7 @@ describe('StandBy Lyrics Panel 4-Mode Sync & Hierarchy Resolver', () => {
     }
   });
 
-  it('uses single cycling style toggle (without Karaoke/Word Track) on FullScreenLyricsScreen and auto-hides all controls after 3s of inactivity', () => {
+  it('renders icon-only Back/Search/Hamburger top bar, expandable Lyrics/Visual menu drawers, and auto-hides controls after 3s of inactivity', () => {
     jest.useFakeTimers();
     const mockNav = {goBack: jest.fn(), navigate: jest.fn()} as any;
     const mockRoute = {key: 'FullScreenLyrics', name: 'FullScreenLyrics'} as any;
@@ -700,36 +711,58 @@ describe('StandBy Lyrics Panel 4-Mode Sync & Hierarchy Resolver', () => {
         fsTree!.root.findAllByType('Text' as any).map(n => extractText(n.children));
       expect(allTexts()).not.toContain('Karaoke');
       expect(allTexts()).not.toContain('Word Track');
+      expect(allTexts()).not.toContain('← Back');
+      expect(allTexts()).not.toContain('Search');
+      expect(allTexts()).not.toContain('Studio');
 
-      const styleToggle = () =>
-        fsTree!.root
-          .findAllByType(Pressable)
-          .filter(n => n.props.accessibilityLabel === 'Lyrics presentation style');
-      expect(styleToggle()).toHaveLength(1);
-      expect(extractText(styleToggle()[0]!.children)).toBe('APPLE');
+      const findBtn = (id: string) =>
+        fsTree!.root.findAllByType(Pressable).find(n => n.props.testID === id);
 
-      // Cycle: APPLE -> MINIMAL -> IMMERSIVE -> FOCUS -> CHAT -> APPLE
-      act(() => styleToggle()[0]!.props.onPress());
-      expect(useSettingsStore.getState().lyricsPresentation).toBe('minimal_centered');
-      expect(extractText(styleToggle()[0]!.children)).toBe('MINIMAL');
+      const backBtn = findBtn('fullscreen-lyrics-back');
+      const searchBtn = findBtn('fullscreen-lyrics-search');
+      const menuBtn = findBtn('fullscreen-lyrics-menu');
+      expect(backBtn).toBeTruthy();
+      expect(searchBtn).toBeTruthy();
+      expect(menuBtn).toBeTruthy();
 
-      act(() => styleToggle()[0]!.props.onPress());
-      expect(useSettingsStore.getState().lyricsPresentation).toBe('fullscreen_immersive');
-      expect(extractText(styleToggle()[0]!.children)).toBe('IMMERSIVE');
+      act(() => backBtn!.props.onPress());
+      expect(mockNav.goBack).toHaveBeenCalledTimes(1);
 
-      act(() => styleToggle()[0]!.props.onPress());
-      expect(useSettingsStore.getState().lyricsPresentation).toBe('active_word');
-      expect(extractText(styleToggle()[0]!.children)).toBe('FOCUS');
+      act(() => searchBtn!.props.onPress());
+      expect(mockNav.navigate).toHaveBeenCalledWith('LyricsSearch');
 
-      act(() => styleToggle()[0]!.props.onPress());
+      // Open Hamburger menu
+      act(() => menuBtn!.props.onPress());
+      const findView = (id: string) =>
+        fsTree!.root.findAll(n => n.type === View && n.props.testID === id);
+      expect(findView('fullscreen-menu-drawer')).toHaveLength(1);
+      expect(findBtn('fullscreen-menu-studio')).toBeTruthy();
+      expect(findBtn('fullscreen-lyrics-info-eye')).toBeTruthy();
+
+      // Expanders start collapsed until tapped
+      expect(findView('fullscreen-menu-lyrics-mode-content')).toHaveLength(0);
+      expect(findView('fullscreen-menu-visual-mode-content')).toHaveLength(0);
+
+      // Expand Lyrics Mode & switch style to Chat
+      act(() => findBtn('fullscreen-menu-lyrics-mode-expander')!.props.onPress());
+      expect(findView('fullscreen-menu-lyrics-mode-content')).toHaveLength(1);
+      act(() => findBtn('menu-style-chat_messages')!.props.onPress());
       expect(useSettingsStore.getState().lyricsPresentation).toBe('chat_messages');
-      expect(extractText(styleToggle()[0]!.children)).toBe('CHAT');
-
-      act(() => styleToggle()[0]!.props.onPress());
+      act(() => findBtn('menu-style-apple_music')!.props.onPress());
       expect(useSettingsStore.getState().lyricsPresentation).toBe('apple_music');
-      expect(extractText(styleToggle()[0]!.children)).toBe('APPLE');
 
-      const {View} = require('react-native');
+      // Expand Visual Effects & select Moving Grid
+      act(() => findBtn('fullscreen-menu-visual-mode-expander')!.props.onPress());
+      expect(findView('fullscreen-menu-visual-mode-content')).toHaveLength(1);
+      act(() => findBtn('menu-visual-moving_grid')!.props.onPress());
+      expect(useSettingsStore.getState().visualEffects.effectType).toBe('moving_grid');
+      expect(useSettingsStore.getState().visualEffects.enabled).toBe(true);
+
+      // Navigate to Studio from menu
+      act(() => findBtn('fullscreen-menu-studio')!.props.onPress());
+      expect(mockNav.navigate).toHaveBeenCalledWith('LyricsAnimationStudio');
+      expect(findView('fullscreen-menu-drawer')).toHaveLength(0);
+
       const findOverlay = () =>
         fsTree!.root.find(
           n => n.type === View && n.props.testID === 'fullscreen-lyrics-controls',

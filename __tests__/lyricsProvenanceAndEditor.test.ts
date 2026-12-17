@@ -101,7 +101,7 @@ describe('Lyrics Provenance, Info Page, Read-Only Preview & 4-Level Hierarchical
     return '';
   };
 
-  it('adds Eye icon near FullScreenLyrics preview controls that navigates to Info preserving song & position', () => {
+  it('moves Eye icon into FullScreenLyrics hamburger menu and navigates to Info preserving song & position', () => {
     jest.useFakeTimers();
     useLyricsStore.getState().setDocument(sampleLrclibDoc, 'word');
     useLyricsStore.getState().updatePosition(3200, 'word');
@@ -116,6 +116,13 @@ describe('Lyrics Provenance, Info Page, Read-Only Preview & 4-Level Hierarchical
           React.createElement(FullScreenLyricsScreen, {navigation: mockNav, route: mockRoute}),
         );
       });
+
+      // Open hamburger menu first to reveal Eye / Lyrics Information entry
+      const menuBtn = tree!.root
+        .findAllByType(Pressable)
+        .find(n => n.props.testID === 'fullscreen-lyrics-menu');
+      expect(menuBtn).toBeTruthy();
+      act(() => menuBtn!.props.onPress());
 
       const eyeBtn = tree!.root
         .findAllByType(Pressable)
