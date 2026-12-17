@@ -1,10 +1,11 @@
 import React, {useCallback, useEffect, useId, useMemo, useRef, useState} from 'react';
 import {
+  FlatList,
   Image,
+  ListRenderItemInfo,
   NativeScrollEvent,
   NativeSyntheticEvent,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -61,9 +62,8 @@ interface ChatLyricsViewProps {
   compact?: boolean;
 }
 
-const MAX_RENDERED_HISTORY_BUBBLES = 28;
-const SCROLL_AWAY_THRESHOLD_PX = 42;
-const SCROLL_AUTO_RETURN_DELAY_MS = 1200;
+const MAX_RENDERED_HISTORY_BUBBLES = 36;
+const SCROLL_AWAY_OFFSET_PX = 40;
 
 const MAP_ROUTE_VARIANTS: readonly string[] = [
   'M 22 68 Q 92 40 144 64 T 268 48 L 320 62',
@@ -78,7 +78,8 @@ const MAP_PIN_COORDS: ReadonlyArray<{cx: number; cy: number}> = [
 ];
 
 /**
- * Crisp curved Apple Messages / iMessage bottom bubble tail rendered as vector SVG.
+ * Crisp curved iMessage bottom corner tail rendered flush at the outer bubble edge
+ * without overlapping the interior text box (prevents Android alpha overlap seams).
  */
 const ChatBubbleTail: React.FC<{
   side: 'left' | 'right';
@@ -86,8 +87,8 @@ const ChatBubbleTail: React.FC<{
 }> = React.memo(({side, color}) => {
   const d =
     side === 'right'
-      ? 'M 0 20 L 6 20 C 9.5 20 12.5 19.7 15.6 19.0 C 12.0 17.3 10.2 13.8 10.2 8.8 L 10.2 0 L 0 0 Z'
-      : 'M 16 20 L 10 20 C 6.5 20 3.5 19.7 0.4 19.0 C 4.0 17.3 5.8 13.8 5.8 8.8 L 5.8 0 L 16 0 Z';
+      ? 'M 0 5 C 1.2 11 4.2 15.6 9.6 17.6 C 6.4 18 3.2 18 0 18 Z'
+      : 'M 10 5 C 8.8 11 5.8 15.6 0.4 17.6 C 3.6 18 6.8 18 10 18 Z';
 
   return (
     <View
@@ -96,7 +97,7 @@ const ChatBubbleTail: React.FC<{
         styles.tailContainer,
         side === 'right' ? styles.tailRight : styles.tailLeft,
       ]}>
-      <Svg width={16} height={20} viewBox="0 0 16 20" fill="none">
+      <Svg width={10} height={18} viewBox="0 0 10 18" fill="none">
         <Path d={d} fill={color} />
       </Svg>
     </View>
@@ -177,8 +178,8 @@ const ChatAnimatedSyllable: React.FC<ChatAnimatedSyllableProps> = React.memo(
     glowColor,
   }) => {
     const reveal = useSharedValue(isSettledInitial ? 1 : 0);
-    const sylDurMs = Math.max(70, syllable.endTimeMs - syllable.startTimeMs);
-    const enterDurMs = Math.min(185, Math.max(85, Math.round(sylDurMs * 0.65)));
+    const sylDurMs = Math.max(65, syllable.endTimeMs - syllable.startTimeMs);
+    const enterDurMs = Math.min(180, Math.max(75, Math.round(sylDurMs * 0.65)));
 
     useEffect(() => {
       if (isSettledInitial) {
@@ -196,10 +197,10 @@ const ChatAnimatedSyllable: React.FC<ChatAnimatedSyllableProps> = React.memo(
       const p = reveal.value;
       const inv = 1 - p;
       const easeOut = 1 - inv * inv;
-      const popOvershoot = Math.sin(Math.PI * p) * 0.14;
-      const scale = isSettledInitial ? 1 : 0.74 + 0.26 * easeOut + popOvershoot;
-      const opacity = isSettledInitial ? 1 : Math.min(1, p * 2.45);
-      const translateY = isSettledInitial ? 0 : 4.5 * inv * inv;
+      const popOvershoot = Math.sin(Math.PI * p) * 0.16;
+      const scale = isSettledInitial ? 1 : 0.72 + 0.28 * easeOut + popOvershoot;
+      const opacity = isSettledInitial ? 1 : Math.min(1, p * 2.5);
+      const translateY = isSettledInitial ? 0 : 5 * inv * inv;
 
       return {
         opacity,
@@ -310,7 +311,7 @@ const ChatAnimatedWord: React.FC<ChatAnimatedWordProps> = React.memo(
     });
 
     const trailingSpace = wordIndex < totalWords - 1 ? ' ' : '';
-    const lineHeight = Math.round(fontSize * 1.32);
+    const lineHeight = Math.round(fontSize * 1.28);
 
     // Smooth syllable-by-syllable kinetic typing (NO hyphens, NO gaps between syllables)
     if (isSyllableStreaming && word.syllables) {
@@ -406,7 +407,6 @@ interface ChatBubbleRowProps {
   syncLevelLabel: string;
   activeTextColor: string;
   glowColor: string;
-  onActiveBubbleLayout?: () => void;
 }
 
 const ChatBubbleRow: React.FC<ChatBubbleRowProps> = React.memo(
@@ -432,7 +432,6 @@ const ChatBubbleRow: React.FC<ChatBubbleRowProps> = React.memo(
     syncLevelLabel,
     activeTextColor,
     glowColor,
-    onActiveBubbleLayout,
   }) => {
     const gradId = useId().replace(/[^a-zA-Z0-9_]/g, '_');
     const rowEnter = useSharedValue(isPast || isPlain ? 1 : 0);
@@ -444,14 +443,14 @@ const ChatBubbleRow: React.FC<ChatBubbleRowProps> = React.memo(
         return;
       }
       rowEnter.value = withTiming(1, {
-        duration: 240,
+        duration: 210,
         easing: Easing.inOut(Easing.quad),
       });
     }, [isPast, isPlain, rowEnter]);
 
     useEffect(() => {
       bubbleDim.value = withTiming(isAgedOut ? 0.56 : 1, {
-        duration: 260,
+        duration: 240,
         easing: Easing.inOut(Easing.quad),
       });
     }, [isAgedOut, bubbleDim]);
@@ -460,10 +459,10 @@ const ChatBubbleRow: React.FC<ChatBubbleRowProps> = React.memo(
       'worklet';
       const p = rowEnter.value;
       const inv = 1 - p;
-      const scale = 0.92 + 0.08 * (1 - inv * inv);
+      const scale = 0.94 + 0.06 * (1 - inv * inv);
       return {
-        opacity: Math.min(1, p * 1.6) * bubbleDim.value,
-        transform: [{translateY: 14 * inv * inv}, {scale}],
+        opacity: Math.min(1, p * 1.7) * bubbleDim.value,
+        transform: [{translateY: 10 * inv * inv}, {scale}],
       };
     });
 
@@ -513,17 +512,18 @@ const ChatBubbleRow: React.FC<ChatBubbleRowProps> = React.memo(
         ? 'rgba(15, 23, 42, 0.10)'
         : 'rgba(255, 255, 255, 0.09)';
 
+    // Clean, compact iMessage spacing without excessive empty voids
     const spacingBottom = isRichCard
       ? compact
-        ? 16
-        : 24
+        ? 9
+        : 12
       : descriptor.isLastInGroup
       ? compact
-        ? 14
-        : 20
+        ? 8
+        : 11
       : compact
-      ? 6
-      : 9;
+      ? 3
+      : 4;
 
     // Collect IPA phoneme stream when in PHONEME mode
     const phonemeTokens = useMemo(() => {
@@ -550,12 +550,6 @@ const ChatBubbleRow: React.FC<ChatBubbleRowProps> = React.memo(
       }
       return out.slice(-14);
     }, [displayMode, isPast, visibleWords, posMs]);
-
-    const handleRowLayout = useCallback(() => {
-      if (isActive && onActiveBubbleLayout) {
-        onActiveBubbleLayout();
-      }
-    }, [isActive, onActiveBubbleLayout]);
 
     const renderedWordsFlow = (
       <View style={styles.wordsFlow}>
@@ -590,7 +584,7 @@ const ChatBubbleRow: React.FC<ChatBubbleRowProps> = React.memo(
     );
 
     if (isRichCard) {
-      const bannerH = compact ? 78 : 124;
+      const bannerH = compact ? 72 : 108;
       const routePath =
         MAP_ROUTE_VARIANTS[descriptor.mapVariant % MAP_ROUTE_VARIANTS.length]!;
       const pin = MAP_PIN_COORDS[descriptor.mapVariant % MAP_PIN_COORDS.length]!;
@@ -598,12 +592,12 @@ const ChatBubbleRow: React.FC<ChatBubbleRowProps> = React.memo(
       return (
         <Animated.View
           testID={`chat-rich-card-${descriptor.side}-${descriptor.lineIndex}`}
-          onLayout={handleRowLayout}
+          needsOffscreenAlphaCompositing
           style={[
             styles.rowWrapper,
             isRightSide ? styles.alignRight : styles.alignLeft,
             {
-              marginTop: compact ? 3 : 6,
+              marginTop: compact ? 2 : 3,
               marginBottom: spacingBottom,
             },
             rowAnimatedStyle,
@@ -615,7 +609,7 @@ const ChatBubbleRow: React.FC<ChatBubbleRowProps> = React.memo(
                 backgroundColor: bubbleBg,
                 borderColor: cardBorderColor,
                 maxWidth: compact ? '94%' : '76%',
-                width: compact ? '92%' : 374,
+                width: compact ? '92%' : 362,
               },
             ]}>
             <View style={[styles.richBanner, {height: bannerH}]}>
@@ -732,7 +726,7 @@ const ChatBubbleRow: React.FC<ChatBubbleRowProps> = React.memo(
     return (
       <Animated.View
         testID={`chat-bubble-${descriptor.kind}-${descriptor.lineIndex}`}
-        onLayout={handleRowLayout}
+        needsOffscreenAlphaCompositing
         style={[
           styles.rowWrapper,
           isOutgoing ? styles.alignRight : styles.alignLeft,
@@ -746,11 +740,11 @@ const ChatBubbleRow: React.FC<ChatBubbleRowProps> = React.memo(
               backgroundColor: bubbleBg,
               maxWidth: compact ? '86%' : '74%',
               borderBottomRightRadius:
-                isOutgoing && descriptor.isLastInGroup ? 6 : 19,
+                isOutgoing && descriptor.isLastInGroup ? 2 : 18,
               borderBottomLeftRadius:
-                !isOutgoing && descriptor.isLastInGroup ? 6 : 19,
-              paddingHorizontal: compact ? 13 : 17,
-              paddingVertical: compact ? 9 : 12,
+                !isOutgoing && descriptor.isLastInGroup ? 2 : 18,
+              paddingHorizontal: compact ? 12 : 16,
+              paddingVertical: compact ? 8 : 10,
             },
           ]}>
           {descriptor.isLastInGroup ? (
@@ -863,18 +857,19 @@ const ChatTypingIndicatorBubble: React.FC<{
   return (
     <View
       testID="chat-typing-indicator"
+      needsOffscreenAlphaCompositing
       style={[
         styles.rowWrapper,
         isOutgoing ? styles.alignRight : styles.alignLeft,
-        {marginBottom: 14},
+        {marginBottom: 8},
       ]}>
       <View
         style={[
           styles.typingBubble,
           {
             backgroundColor: bubbleColor,
-            borderBottomLeftRadius: isOutgoing ? 18 : 6,
-            borderBottomRightRadius: isOutgoing ? 6 : 18,
+            borderBottomLeftRadius: isOutgoing ? 18 : 2,
+            borderBottomRightRadius: isOutgoing ? 2 : 18,
           },
         ]}>
         <ChatBubbleTail side={side} color={bubbleColor} />
@@ -887,10 +882,9 @@ const ChatTypingIndicatorBubble: React.FC<{
 });
 
 /**
- * DashLock Chat Lyrics Style — Ultra-smooth iMessage-inspired synchronized lyrics
- * with random left/right bubbles & Rich Map Cards throughout the song,
- * smooth syllable-by-syllable kinetic typing, automatic scroll-up return to live,
- * and generous OLED visual spacing.
+ * DashLock Chat Lyrics Style — Inverted-list messaging feed that keeps the newest bubble
+ * and full Rich Map Cards permanently locked at the bottom unless the user manually scrolls up.
+ * Tapping `↓ Scroll to bottom` snaps back to offset 0 and maintains bottom follow smoothly.
  */
 export const ChatLyricsView: React.FC<ChatLyricsViewProps> = ({
   document,
@@ -910,23 +904,11 @@ export const ChatLyricsView: React.FC<ChatLyricsViewProps> = ({
   const lyricsSyncOffsetMs = useSettingsStore(s => s.lyricsSyncOffsetMs);
   const storeLastPositionMs = useLyricsStore(s => s.lastPositionMs);
 
-  const scrollRef = useRef<ScrollView>(null);
-  const scrollRafRef = useRef<number | null>(null);
-  const settleScrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const autoReturnTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const scrollMetricsRef = useRef({y: 0, contentHeight: 0, viewportHeight: 0});
-  const isUserDraggingRef = useRef(false);
-  const isScrolledAwayRef = useRef(false);
-  const programmaticScrollUntilRef = useRef(0);
-  const isPlayingRef = useRef(Boolean(session?.isPlaying));
-
-  const [viewportHeight, setViewportHeight] = useState(0);
-  const [showJumpToLive, setShowJumpToLive] = useState(false);
+  const flatListRef = useRef<FlatList<ChatBubbleDescriptor>>(null);
+  const [showScrollToBottom, setShowScrollToBottom] = useState(false);
   const [boundaryTick, setBoundaryTick] = useState(0);
   const [dayTimeHeader] = useState(() => formatChatDayTimeStamp());
   const topFadeId = useId().replace(/[^a-zA-Z0-9_]/g, '_');
-
-  isPlayingRef.current = Boolean(session?.isPlaying);
 
   const resolved = useMemo(
     () => resolveLyricsHierarchyForDisplay(document, displayMode),
@@ -981,86 +963,7 @@ export const ChatLyricsView: React.FC<ChatLyricsViewProps> = ({
     [activeDoc],
   );
 
-  // Clean up scroll & auto-return timers on unmount
-  useEffect(() => {
-    return () => {
-      if (scrollRafRef.current !== null) {
-        cancelAnimationFrame(scrollRafRef.current);
-        scrollRafRef.current = null;
-      }
-      if (settleScrollTimerRef.current) {
-        clearTimeout(settleScrollTimerRef.current);
-        settleScrollTimerRef.current = null;
-      }
-      if (autoReturnTimerRef.current) {
-        clearTimeout(autoReturnTimerRef.current);
-        autoReturnTimerRef.current = null;
-      }
-    };
-  }, []);
-
-  const performScrollToBottom = useCallback((animated: boolean) => {
-    programmaticScrollUntilRef.current = Date.now() + 450;
-    const {contentHeight, viewportHeight: vh} = scrollMetricsRef.current;
-    if (contentHeight > 0 && vh > 0) {
-      const targetY = Math.max(0, contentHeight - vh);
-      scrollRef.current?.scrollTo({y: targetY, animated});
-    } else {
-      scrollRef.current?.scrollToEnd({animated});
-    }
-  }, []);
-
-  const scheduleFollowBottom = useCallback(
-    (force = false) => {
-      if (!force && (isUserDraggingRef.current || isScrolledAwayRef.current)) {
-        return;
-      }
-      if (force) {
-        isScrolledAwayRef.current = false;
-        setShowJumpToLive(false);
-        if (autoReturnTimerRef.current) {
-          clearTimeout(autoReturnTimerRef.current);
-          autoReturnTimerRef.current = null;
-        }
-      }
-      if (scrollRafRef.current !== null) {
-        cancelAnimationFrame(scrollRafRef.current);
-      }
-      if (settleScrollTimerRef.current) {
-        clearTimeout(settleScrollTimerRef.current);
-      }
-      scrollRafRef.current = requestAnimationFrame(() => {
-        scrollRafRef.current = null;
-        performScrollToBottom(true);
-      });
-      // Second confirmation pass after Android layout updates newly added bubbles/words
-      settleScrollTimerRef.current = setTimeout(() => {
-        settleScrollTimerRef.current = null;
-        if (!isUserDraggingRef.current && (!isScrolledAwayRef.current || force)) {
-          performScrollToBottom(true);
-        }
-      }, 65);
-    },
-    [performScrollToBottom],
-  );
-
-  const scheduleAutoReturnAfterScroll = useCallback(() => {
-    if (autoReturnTimerRef.current) {
-      clearTimeout(autoReturnTimerRef.current);
-      autoReturnTimerRef.current = null;
-    }
-    if (!isPlayingRef.current || !isScrolledAwayRef.current) {
-      return;
-    }
-    autoReturnTimerRef.current = setTimeout(() => {
-      autoReturnTimerRef.current = null;
-      if (!isUserDraggingRef.current && isPlayingRef.current) {
-        scheduleFollowBottom(true);
-      }
-    }, SCROLL_AUTO_RETURN_DELAY_MS);
-  }, [scheduleFollowBottom]);
-
-  // Schedule exact boundary wakeups so words/syllables/bubbles enter on exact beat
+  // Schedule exact boundary wakeups with +10ms safety padding so Android timers always wake >= boundaryMs
   useEffect(() => {
     if (!session?.isPlaying || !activeDoc || isPlain) return;
     const nextMs = findNextChatBoundaryMs(
@@ -1072,8 +975,8 @@ export const ChatLyricsView: React.FC<ChatLyricsViewProps> = ({
     if (nextMs === null) return;
     const speed = session.playbackSpeed > 0 ? session.playbackSpeed : 1;
     const waitMs = Math.max(
-      14,
-      Math.min(1200, Math.round((nextMs - effectivePosMs) / speed) + 3),
+      10,
+      Math.min(900, Math.round((nextMs - effectivePosMs) / speed) + 10),
     );
     const timer = setTimeout(() => setBoundaryTick(t => t + 1), waitMs);
     return () => clearTimeout(timer);
@@ -1087,92 +990,25 @@ export const ChatLyricsView: React.FC<ChatLyricsViewProps> = ({
     displayMode,
   ]);
 
-  // Follow live lyric lines automatically (and re-snap if user scrolled up briefly while playing)
-  const lastTrackedLineRef = useRef(-999);
+  // Reset scroll position to bottom (offset 0 in inverted FlatList) whenever track changes
   useEffect(() => {
-    if (effectiveLineIdx !== lastTrackedLineRef.current) {
-      const isSongStartOrSeek = lastTrackedLineRef.current === -999;
-      lastTrackedLineRef.current = effectiveLineIdx;
-      // Only pause follow if user is actively holding/within their 1.2s peek window
-      if (!isUserDraggingRef.current && !isScrolledAwayRef.current) {
-        scheduleFollowBottom(isSongStartOrSeek);
-      } else if (isPlayingRef.current && !isUserDraggingRef.current) {
-        scheduleAutoReturnAfterScroll();
-      }
-    }
-  }, [effectiveLineIdx, scheduleFollowBottom, scheduleAutoReturnAfterScroll]);
-
-  // Reset manual scroll-away state whenever track changes
-  useEffect(() => {
-    lastTrackedLineRef.current = -999;
-    isScrolledAwayRef.current = false;
-    setShowJumpToLive(false);
-    scheduleFollowBottom(true);
-  }, [document, scheduleFollowBottom]);
-
-  const handleActiveBubbleLayout = useCallback(() => {
-    scheduleFollowBottom(false);
-  }, [scheduleFollowBottom]);
+    setShowScrollToBottom(false);
+    flatListRef.current?.scrollToOffset({offset: 0, animated: false});
+  }, [document]);
 
   const handleScroll = useCallback(
     (e: NativeSyntheticEvent<NativeScrollEvent>) => {
-      const {contentOffset, contentSize, layoutMeasurement} = e.nativeEvent;
-      scrollMetricsRef.current = {
-        y: contentOffset.y,
-        contentHeight: contentSize.height,
-        viewportHeight: layoutMeasurement.height,
-      };
-      const distFromBottom = Math.max(
-        0,
-        contentSize.height - layoutMeasurement.height - contentOffset.y,
-      );
-      if (
-        !isUserDraggingRef.current &&
-        Date.now() < programmaticScrollUntilRef.current
-      ) {
-        if (distFromBottom <= SCROLL_AWAY_THRESHOLD_PX) {
-          isScrolledAwayRef.current = false;
-          setShowJumpToLive(prev => (prev ? false : prev));
-        }
-        return;
-      }
-      const away = distFromBottom > SCROLL_AWAY_THRESHOLD_PX;
-      isScrolledAwayRef.current = away;
-      setShowJumpToLive(prev => (prev === away ? prev : away));
+      const offsetY = e.nativeEvent.contentOffset.y;
+      const scrolledUp = offsetY > SCROLL_AWAY_OFFSET_PX;
+      setShowScrollToBottom(prev => (prev === scrolledUp ? prev : scrolledUp));
     },
     [],
   );
 
-  const handleScrollBeginDrag = useCallback(() => {
-    isUserDraggingRef.current = true;
-    programmaticScrollUntilRef.current = 0;
-    if (autoReturnTimerRef.current) {
-      clearTimeout(autoReturnTimerRef.current);
-      autoReturnTimerRef.current = null;
-    }
-    if (settleScrollTimerRef.current) {
-      clearTimeout(settleScrollTimerRef.current);
-      settleScrollTimerRef.current = null;
-    }
+  const handleScrollToBottomPress = useCallback(() => {
+    setShowScrollToBottom(false);
+    flatListRef.current?.scrollToOffset({offset: 0, animated: true});
   }, []);
-
-  const handleScrollEndDrag = useCallback(() => {
-    isUserDraggingRef.current = false;
-    scheduleAutoReturnAfterScroll();
-  }, [scheduleAutoReturnAfterScroll]);
-
-  const handleMomentumScrollEnd = useCallback(() => {
-    isUserDraggingRef.current = false;
-    scheduleAutoReturnAfterScroll();
-  }, [scheduleAutoReturnAfterScroll]);
-
-  const handleContentSizeChange = useCallback(
-    (_w: number, h: number) => {
-      scrollMetricsRef.current.contentHeight = h;
-      scheduleFollowBottom(false);
-    },
-    [scheduleFollowBottom],
-  );
 
   if (isLoading) {
     return (
@@ -1203,6 +1039,8 @@ export const ChatLyricsView: React.FC<ChatLyricsViewProps> = ({
     ? 0
     : Math.max(0, visibleCount - MAX_RENDERED_HISTORY_BUBBLES);
   const renderedBubbles = conversation.slice(windowStart, visibleCount);
+  // Inverted order places newest active bubble / map card directly at offset 0 (visual bottom)
+  const invertedBubbles = [...renderedBubbles].reverse();
 
   const currentBubbleLine =
     effectiveLineIdx >= 0 ? activeDoc.lines[effectiveLineIdx] : undefined;
@@ -1249,177 +1087,173 @@ export const ChatLyricsView: React.FC<ChatLyricsViewProps> = ({
     : '#000000';
   const fadeMaskColor = isLightTheme ? '#F2F2F7' : '#000000';
 
-  const bottomBreathingPad = compact
-    ? 38
-    : Math.max(96, Math.round((viewportHeight || 400) * 0.24), insets.bottom + 72);
+  const renderBubbleItem = ({item: desc}: ListRenderItemInfo<ChatBubbleDescriptor>) => {
+    const isActive = !isPlain && desc.lineIndex === effectiveLineIdx;
+    const isPast = isPlain || desc.lineIndex < effectiveLineIdx;
+    const isAgedOut =
+      !isPlain &&
+      effectiveLineIdx >= 0 &&
+      desc.lineIndex <= effectiveLineIdx - 4;
+    const bubbleFontFamily = resolveLyricsFontFamily(
+      styleSettings.fontFamily,
+      desc.line.text,
+      activeDoc.language,
+    );
+
+    return (
+      <ChatBubbleRow
+        descriptor={desc}
+        isActive={isActive}
+        isPast={isPast}
+        isAgedOut={isAgedOut}
+        isPlain={isPlain}
+        posMs={effectivePosMs}
+        displayMode={displayMode}
+        styleSettings={styleSettings}
+        fontSize={fontSize}
+        fontFamily={bubbleFontFamily}
+        compact={compact}
+        isLightTheme={isLightTheme}
+        accentColor={theme.accent}
+        sourceAppLabel={sourceAppLabel}
+        albumOrArtistLabel={albumOrArtistLabel}
+        providerLabel={providerLabel}
+        artworkUri={session?.artworkUri}
+        audioRouteLabel={audioOutput.bluetoothCodec || audioOutput.deviceName || ''}
+        syncLevelLabel={`${syncLevelLabel} SYNC`}
+        activeTextColor={resolvedColors.activeColor}
+        glowColor={resolvedColors.glowColor}
+      />
+    );
+  };
+
+  // Visual bottom component (inverted ListHeaderComponent) for typing indicator / intro wait
+  const bottomAccessory =
+    showGapTyping && nextBubbleDescriptor ? (
+      <ChatTypingIndicatorBubble
+        side={nextBubbleDescriptor.side}
+        isLightTheme={isLightTheme}
+      />
+    ) : visibleCount === 0 ? (
+      <View style={styles.readyIntroBox}>
+        <ChatTypingIndicatorBubble side="left" isLightTheme={isLightTheme} />
+        <Text style={[styles.readySubText, {color: theme.textMuted}]}>
+          Waiting for vocal entry ({formatPlaybackMmSs(activeDoc.lines[0]?.startTimeMs ?? 0)})
+        </Text>
+      </View>
+    ) : null;
+
+  // Visual top conversation header (inverted ListFooterComponent)
+  const topConversationHeader = (
+    <View style={[styles.chatHeaderBlock, compact && styles.chatHeaderCompact]}>
+      <Text
+        style={[
+          styles.dayStampText,
+          {color: isLightTheme ? '#6B7280' : '#8E8E93'},
+        ]}>
+        {dayTimeHeader} · {sourceAppLabel}
+      </Text>
+      {!compact ? (
+        <View
+          testID="chat-session-detail-pill"
+          style={[
+            styles.contactPill,
+            {
+              backgroundColor: isLightTheme
+                ? 'rgba(0,0,0,0.06)'
+                : 'rgba(255,255,255,0.07)',
+              borderColor: isLightTheme
+                ? 'rgba(0,0,0,0.08)'
+                : 'rgba(255,255,255,0.08)',
+            },
+          ]}>
+          {session?.artworkUri ? (
+            <Image
+              source={{uri: session.artworkUri}}
+              style={styles.contactAvatar}
+            />
+          ) : (
+            <View style={styles.contactAvatarFallback}>
+              <Text style={styles.contactAvatarGlyph}>♫</Text>
+            </View>
+          )}
+          <View style={styles.contactMetaCol}>
+            <Text
+              style={[
+                styles.contactTitle,
+                {color: isLightTheme ? '#111827' : '#F9FAFB'},
+              ]}
+              numberOfLines={1}>
+              {session?.title || activeDoc.title} — {session?.artist || activeDoc.artist}
+            </Text>
+            <Text
+              style={[
+                styles.contactSub,
+                {color: isLightTheme ? '#4B5563' : '#9CA3AF'},
+              ]}
+              numberOfLines={1}>
+              {syncLevelLabel} SYNC · {providerLabel}
+              {audioRouteLabel ? ` · ${audioRouteLabel}` : ''}
+            </Text>
+          </View>
+        </View>
+      ) : null}
+    </View>
+  );
 
   return (
     <View
       testID="chat-lyrics-view"
-      onLayout={e => {
-        const nextH = e.nativeEvent.layout.height;
-        scrollMetricsRef.current.viewportHeight = nextH;
-        if (Math.abs(nextH - viewportHeight) > 1) {
-          setViewportHeight(nextH);
-        }
-      }}
       style={[styles.container, {backgroundColor: canvasBg}]}>
-      <ScrollView
-        ref={scrollRef}
-        style={styles.scroll}
+      <FlatList
+        ref={flatListRef}
+        inverted
+        data={invertedBubbles}
+        keyExtractor={item => `${item.line.id ?? item.lineIndex}-${item.line.startTimeMs}`}
+        renderItem={renderBubbleItem}
+        ListHeaderComponent={bottomAccessory}
+        ListFooterComponent={topConversationHeader}
+        initialNumToRender={30}
+        maxToRenderPerBatch={14}
+        windowSize={9}
+        removeClippedSubviews={false}
+        keyboardShouldPersistTaps="handled"
         scrollEventThrottle={32}
         onScroll={handleScroll}
-        onScrollBeginDrag={handleScrollBeginDrag}
-        onScrollEndDrag={handleScrollEndDrag}
-        onMomentumScrollEnd={handleMomentumScrollEnd}
-        onContentSizeChange={handleContentSizeChange}
+        showsVerticalScrollIndicator={false}
+        style={styles.scroll}
         contentContainerStyle={[
           styles.scrollContent,
           {
-            paddingTop: compact ? 16 : Math.max(114, insets.top + 88),
-            paddingBottom: bottomBreathingPad,
-            paddingLeft: compact ? 16 : Math.max(36, insets.left + 22),
-            paddingRight: compact ? 16 : Math.max(36, insets.right + 22),
+            // Inverted List: paddingTop renders at visual BOTTOM, paddingBottom at visual TOP
+            paddingTop: compact ? 10 : Math.max(16, insets.bottom + 10),
+            paddingBottom: compact ? 14 : Math.max(76, insets.top + 60),
+            paddingLeft: compact ? 12 : Math.max(20, insets.left + 12),
+            paddingRight: compact ? 12 : Math.max(20, insets.right + 12),
           },
         ]}
-        showsVerticalScrollIndicator={false}>
-        {/* Top Conversation Timestamp & Real Session Header Card */}
-        <View style={[styles.chatHeaderBlock, compact && styles.chatHeaderCompact]}>
-          <Text
-            style={[
-              styles.dayStampText,
-              {color: isLightTheme ? '#6B7280' : '#8E8E93'},
-            ]}>
-            {dayTimeHeader} · {sourceAppLabel}
-          </Text>
-          {!compact ? (
-            <View
-              testID="chat-session-detail-pill"
-              style={[
-                styles.contactPill,
-                {
-                  backgroundColor: isLightTheme
-                    ? 'rgba(0,0,0,0.06)'
-                    : 'rgba(255,255,255,0.07)',
-                  borderColor: isLightTheme
-                    ? 'rgba(0,0,0,0.08)'
-                    : 'rgba(255,255,255,0.08)',
-                },
-              ]}>
-              {session?.artworkUri ? (
-                <Image
-                  source={{uri: session.artworkUri}}
-                  style={styles.contactAvatar}
-                />
-              ) : (
-                <View style={styles.contactAvatarFallback}>
-                  <Text style={styles.contactAvatarGlyph}>♫</Text>
-                </View>
-              )}
-              <View style={styles.contactMetaCol}>
-                <Text
-                  style={[
-                    styles.contactTitle,
-                    {color: isLightTheme ? '#111827' : '#F9FAFB'},
-                  ]}
-                  numberOfLines={1}>
-                  {session?.title || activeDoc.title} — {session?.artist || activeDoc.artist}
-                </Text>
-                <Text
-                  style={[
-                    styles.contactSub,
-                    {color: isLightTheme ? '#4B5563' : '#9CA3AF'},
-                  ]}
-                  numberOfLines={1}>
-                  {syncLevelLabel} SYNC · {providerLabel}
-                  {audioRouteLabel ? ` · ${audioRouteLabel}` : ''}
-                </Text>
-              </View>
-            </View>
-          ) : null}
-        </View>
+      />
 
-        {renderedBubbles.map((desc, listIdx) => {
-          const isActive = !isPlain && desc.lineIndex === effectiveLineIdx;
-          const isPast = isPlain || desc.lineIndex < effectiveLineIdx;
-          const isAgedOut =
-            !isPlain &&
-            effectiveLineIdx >= 0 &&
-            desc.lineIndex <= effectiveLineIdx - 4;
-          const bubbleFontFamily = resolveLyricsFontFamily(
-            styleSettings.fontFamily,
-            desc.line.text,
-            activeDoc.language,
-          );
-
-          return (
-            <ChatBubbleRow
-              key={`${desc.line.id ?? desc.lineIndex}-${desc.line.startTimeMs}`}
-              descriptor={desc}
-              isActive={isActive}
-              isPast={isPast}
-              isAgedOut={isAgedOut}
-              isPlain={isPlain}
-              posMs={effectivePosMs}
-              displayMode={displayMode}
-              styleSettings={styleSettings}
-              fontSize={fontSize}
-              fontFamily={bubbleFontFamily}
-              compact={compact}
-              isLightTheme={isLightTheme}
-              accentColor={theme.accent}
-              sourceAppLabel={sourceAppLabel}
-              albumOrArtistLabel={albumOrArtistLabel}
-              providerLabel={providerLabel}
-              artworkUri={session?.artworkUri}
-              audioRouteLabel={audioOutput.bluetoothCodec || audioOutput.deviceName || ''}
-              syncLevelLabel={`${syncLevelLabel} SYNC`}
-              activeTextColor={resolvedColors.activeColor}
-              glowColor={resolvedColors.glowColor}
-              onActiveBubbleLayout={
-                listIdx === renderedBubbles.length - 1 ? handleActiveBubbleLayout : undefined
-              }
-            />
-          );
-        })}
-
-        {showGapTyping && nextBubbleDescriptor ? (
-          <ChatTypingIndicatorBubble
-            side={nextBubbleDescriptor.side}
-            isLightTheme={isLightTheme}
-          />
-        ) : null}
-
-        {visibleCount === 0 && !showGapTyping ? (
-          <View style={styles.readyIntroBox}>
-            <ChatTypingIndicatorBubble side="left" isLightTheme={isLightTheme} />
-            <Text style={[styles.readySubText, {color: theme.textMuted}]}>
-              Waiting for vocal entry ({formatPlaybackMmSs(activeDoc.lines[0]?.startTimeMs ?? 0)})
-            </Text>
-          </View>
-        ) : null}
-      </ScrollView>
-
-      {/* Instant Jump-to-Live button whenever user scrolled up to read earlier messages */}
-      {showJumpToLive ? (
+      {/* Shown ONLY when user manually scrolls up; clicking returns smoothly to bottom */}
+      {showScrollToBottom ? (
         <View pointerEvents="box-none" style={styles.jumpPillOverlay}>
           <Pressable
             testID="chat-jump-to-live"
             accessibilityRole="button"
-            accessibilityLabel="Jump to current lyrics"
-            onPress={() => scheduleFollowBottom(true)}
+            accessibilityLabel="Scroll to bottom"
+            onPress={handleScrollToBottomPress}
             style={[
               styles.jumpPillBtn,
               {
                 backgroundColor: isLightTheme
-                  ? 'rgba(255,255,255,0.92)'
-                  : 'rgba(28, 28, 32, 0.92)',
+                  ? 'rgba(255,255,255,0.95)'
+                  : 'rgba(28, 28, 32, 0.95)',
                 borderColor: isLightTheme
                   ? 'rgba(10,132,255,0.35)'
                   : 'rgba(10,132,255,0.55)',
               },
             ]}>
-            <Text style={styles.jumpPillText}>↓ Current Lyrics</Text>
+            <Text style={styles.jumpPillText}>↓ Scroll to bottom</Text>
           </Pressable>
         </View>
       ) : null}
@@ -1427,7 +1261,7 @@ export const ChatLyricsView: React.FC<ChatLyricsViewProps> = ({
       {/* Top soft fade vignette matching Verci scrolling fade */}
       <View
         pointerEvents="none"
-        style={[styles.topFadeMask, {height: compact ? 24 : 74}]}>
+        style={[styles.topFadeMask, {height: compact ? 22 : 68}]}>
         <Svg width="100%" height="100%" preserveAspectRatio="none">
           <Defs>
             <LinearGradient id={`topFade-${topFadeId}`} x1="0" y1="0" x2="0" y2="1">
@@ -1457,16 +1291,16 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     flexGrow: 1,
-    justifyContent: 'flex-end',
+    justifyContent: 'flex-start',
   },
   chatHeaderBlock: {
     alignItems: 'center',
-    marginBottom: 22,
-    gap: 10,
+    marginBottom: 12,
+    gap: 6,
   },
   chatHeaderCompact: {
-    marginBottom: 10,
-    gap: 5,
+    marginBottom: 6,
+    gap: 4,
   },
   dayStampText: {
     fontSize: 11,
@@ -1477,28 +1311,28 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
     borderRadius: 999,
     borderWidth: 1,
     maxWidth: '88%',
   },
   contactAvatar: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
+    width: 26,
+    height: 26,
+    borderRadius: 13,
   },
   contactAvatarFallback: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
+    width: 26,
+    height: 26,
+    borderRadius: 13,
     backgroundColor: '#0A84FF',
     alignItems: 'center',
     justifyContent: 'center',
   },
   contactAvatarGlyph: {
     color: '#FFFFFF',
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '800',
   },
   contactMetaCol: {
@@ -1522,26 +1356,26 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
   },
   bubbleContainer: {
-    borderRadius: 19,
+    borderRadius: 18,
     position: 'relative',
   },
   tailContainer: {
     position: 'absolute',
     bottom: 0,
-    width: 16,
-    height: 20,
+    width: 10,
+    height: 18,
   },
   tailRight: {
-    right: -6,
+    right: -9,
   },
   tailLeft: {
-    left: -6,
+    left: -9,
   },
   wordsFlow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     alignItems: 'baseline',
-    rowGap: 3,
+    rowGap: 2,
   },
   wordInlineWrapper: {
     flexDirection: 'row',
@@ -1562,23 +1396,23 @@ const styles = StyleSheet.create({
     letterSpacing: -0.2,
   },
   phonemeRowText: {
-    marginTop: 5,
+    marginTop: 4,
     fontSize: 11,
     letterSpacing: 0.4,
   },
   subCaptionText: {
-    marginTop: 5,
+    marginTop: 4,
     fontSize: 12,
     fontWeight: '500',
   },
   receiptText: {
-    marginTop: 4,
+    marginTop: 3,
     marginRight: 4,
     fontSize: 10,
     fontWeight: '600',
   },
   richCard: {
-    borderRadius: 20,
+    borderRadius: 18,
     borderWidth: 1,
     overflow: 'hidden',
   },
@@ -1599,14 +1433,14 @@ const styles = StyleSheet.create({
   },
   radarPulseRing: {
     position: 'absolute',
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 42,
+    height: 42,
+    borderRadius: 21,
     borderWidth: 2,
   },
   radarOuterDot: {
-    width: 16,
-    height: 16,
+    width: 15,
+    height: 15,
     borderRadius: 8,
     borderWidth: 3,
   },
@@ -1640,22 +1474,22 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   richCardBody: {
-    paddingHorizontal: 16,
-    paddingTop: 14,
-    paddingBottom: 14,
-    gap: 7,
-  },
-  richCardBodyCompact: {
-    paddingHorizontal: 13,
+    paddingHorizontal: 14,
     paddingTop: 10,
     paddingBottom: 10,
     gap: 5,
+  },
+  richCardBodyCompact: {
+    paddingHorizontal: 12,
+    paddingTop: 8,
+    paddingBottom: 8,
+    gap: 4,
   },
   richFooterRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    marginTop: 2,
+    marginTop: 1,
   },
   richFooterDot: {
     width: 7,
@@ -1671,8 +1505,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    paddingHorizontal: 14,
-    paddingVertical: 11,
+    paddingHorizontal: 13,
+    paddingVertical: 10,
     borderRadius: 18,
     position: 'relative',
   },
@@ -1692,7 +1526,7 @@ const styles = StyleSheet.create({
   },
   jumpPillOverlay: {
     position: 'absolute',
-    bottom: 18,
+    bottom: 14,
     left: 0,
     right: 0,
     alignItems: 'center',

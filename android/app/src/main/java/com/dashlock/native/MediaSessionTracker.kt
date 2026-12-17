@@ -37,6 +37,8 @@ class MediaSessionTracker private constructor(private val context: Context) {
     private var lastArtworkHash: String? = null
     private var lastArtworkUri: String? = null
     private var lastArtworkColors: Triple<String, String, String>? = null
+    private var lastArtworkTrackKey: String? = null
+    private var lastResolvedArtworkPair: Pair<String?, Triple<String, String, String>?> = Pair(null, null)
 
     var onSessionChanged: ((MusicSessionPayload?) -> Unit)? = null
 
@@ -203,10 +205,29 @@ class MediaSessionTracker private constructor(private val context: Context) {
         val album = metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM) ?: ""
         val durationMs = metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
 
-        val artworkResult = resolveArtworkAndColors(metadata, "$artist::$title")
+        val artworkCacheKey = "$artist::$title::${
+            metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI)
+                ?: metadata?.getString(MediaMetadata.METADATA_KEY_ART_URI)
+                ?: ""
+        }"
+        val artworkResult = if (metadata != null && artworkCacheKey == lastArtworkTrackKey && lastResolvedArtworkPair.first != null) {
+            lastResolvedArtworkPair
+        } else {
+            val resolved = resolveArtworkAndColors(metadata, "$artist::$title")
+            if (resolved.first != null) {
+                lastArtworkTrackKey = artworkCacheKey
+                lastResolvedArtworkPair = resolved
+            } else if (artworkCacheKey != lastArtworkTrackKey) {
+                lastArtworkTrackKey = artworkCacheKey
+                lastResolvedArtworkPair = resolved
+            }
+            resolved
+        }
         val artworkUri = artworkResult.first
         val artworkColors = artworkResult.second
 
+        val nowElapsedMs = SystemClock.elapsedRealtime()
+        val nowWallMs = System.currentTimeMillis()
         val playbackStateInt = state?.state ?: PlaybackState.STATE_NONE
         val isPlaying = playbackStateInt == PlaybackState.STATE_PLAYING ||
             playbackStateInt == PlaybackState.STATE_BUFFERING
@@ -223,7 +244,7 @@ class MediaSessionTracker private constructor(private val context: Context) {
         val basePos = state?.position ?: 0L
         val lastUpdate = state?.lastPositionUpdateTime ?: 0L
         val computedPosition = if (isPlaying && lastUpdate > 0L) {
-            val elapsed = SystemClock.elapsedRealtime() - lastUpdate
+            val elapsed = (nowElapsedMs - lastUpdate).coerceAtLeast(0L)
             (basePos + (elapsed * speed).toLong()).coerceAtLeast(0L)
         } else {
             basePos.coerceAtLeast(0L)
@@ -252,7 +273,7 @@ class MediaSessionTracker private constructor(private val context: Context) {
             canSkipNext = (actions and PlaybackState.ACTION_SKIP_TO_NEXT) != 0L,
             canSkipPrevious = (actions and PlaybackState.ACTION_SKIP_TO_PREVIOUS) != 0L,
             canSeek = (actions and PlaybackState.ACTION_SEEK_TO) != 0L,
-            updatedAt = System.currentTimeMillis()
+            updatedAt = nowWallMs
         )
     }
 

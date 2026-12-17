@@ -25,14 +25,56 @@ export const useMusicStore = create<MusicStore>((set, get) => ({
       set({session: null, interpolatedPositionMs: 0});
       return;
     }
+
+    const prev = get().session;
     const appInfo = identifyMusicApp(raw.packageName, raw.appName);
+
+    // Prevent MediaSession IPC timestamp jitter from jumping timeline backward & forward
+    // while the same track plays smoothly forward. Still snap immediately on genuine seeks,
+    // track switches, pause/resume transitions, or speed changes.
+    let stabilizedPositionMs = raw.positionMs;
+    let stabilizedUpdatedAt = raw.updatedAt;
+    let stabilizedInterpolatedMs = raw.positionMs;
+
+    const isSamePlayingTrack =
+      Boolean(prev) &&
+      prev!.packageName === raw.packageName &&
+      prev!.title === raw.title &&
+      prev!.artist === raw.artist &&
+      prev!.isPlaying &&
+      raw.isPlaying &&
+      Math.abs((raw.playbackSpeed || 1) - (prev!.playbackSpeed || 1)) < 0.05;
+
+    if (isSamePlayingTrack && prev) {
+      const nowMs = Date.now();
+      const predictedMs = Math.max(
+        0,
+        prev.positionMs +
+          Math.max(0, nowMs - prev.updatedAt) * (prev.playbackSpeed || 1),
+      );
+      const clampedPredicted =
+        raw.durationMs > 0 ? Math.min(raw.durationMs, predictedMs) : predictedMs;
+      const driftMs = raw.positionMs - clampedPredicted;
+
+      if (driftMs >= -1400 && driftMs <= 500) {
+        stabilizedPositionMs = prev.positionMs;
+        stabilizedUpdatedAt = prev.updatedAt;
+        stabilizedInterpolatedMs = Math.max(
+          get().interpolatedPositionMs,
+          clampedPredicted,
+        );
+      }
+    }
+
     set({
       session: {
         ...raw,
+        positionMs: stabilizedPositionMs,
+        updatedAt: stabilizedUpdatedAt,
         brandColor: appInfo.brandColor,
         displayAppName: appInfo.displayName,
       },
-      interpolatedPositionMs: raw.positionMs,
+      interpolatedPositionMs: stabilizedInterpolatedMs,
     });
   },
 
@@ -42,7 +84,13 @@ export const useMusicStore = create<MusicStore>((set, get) => ({
     const elapsed = Math.max(0, Date.now() - s.updatedAt);
     const nextPos = s.positionMs + elapsed * (s.playbackSpeed || 1);
     const clamped = s.durationMs > 0 ? Math.min(s.durationMs, nextPos) : nextPos;
-    set({interpolatedPositionMs: clamped});
+    const prevInterpolated = get().interpolatedPositionMs;
+    set({
+      interpolatedPositionMs:
+        clamped >= prevInterpolated || prevInterpolated - clamped > 1400
+          ? clamped
+          : prevInterpolated,
+    });
   },
 
   sendAction: async (action, seekPositionMs = 0) => {

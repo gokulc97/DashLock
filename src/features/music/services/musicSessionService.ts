@@ -57,8 +57,9 @@ export async function initializeMusicSessionBridge(): Promise<() => void> {
     const {lyricsSyncOffsetMs, lyricsDisplayMode} = useSettingsStore.getState();
     const prevKey = prev ? `${prev.artist.trim().toLowerCase()}::${prev.title.trim().toLowerCase()}` : '';
     const nextKey = `${session.artist.trim().toLowerCase()}::${session.title.trim().toLowerCase()}`;
+    const stabilizedPosMs = useMusicStore.getState().interpolatedPositionMs;
 
-    useLyricsStore.getState().updatePosition(session.positionMs + lyricsSyncOffsetMs, lyricsDisplayMode);
+    useLyricsStore.getState().updatePosition(stabilizedPosMs + lyricsSyncOffsetMs, lyricsDisplayMode);
 
     if (prevKey !== nextKey) {
       triggerAutoLyricsIfEnabled(session);

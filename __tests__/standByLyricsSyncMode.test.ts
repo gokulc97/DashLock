@@ -19,7 +19,7 @@ jest.mock('react-native-reanimated', () => {
 });
 
 import React from 'react';
-import {Pressable, ScrollView, StyleSheet, View} from 'react-native';
+import {FlatList, Pressable, StyleSheet, View} from 'react-native';
 import renderer, {act} from 'react-test-renderer';
 import {useLyricsStore} from '@/app/store/useLyricsStore';
 import {useMusicStore} from '@/app/store/useMusicStore';
@@ -1557,7 +1557,11 @@ describe('StandBy Lyrics Panel 4-Mode Sync & Hierarchy Resolver', () => {
       expect(t2).not.toContain('ful');
       expect(t2).not.toContain('-');
 
-      // Simulate scrolling up while music is playing -> shows jump pill, then auto-returns to live
+      // Verify FlatList is inverted (keeps newest bubble & full Map Card pinned at bottom)
+      const listNode = tree!.root.findByType(FlatList);
+      expect(listNode.props.inverted).toBe(true);
+
+      // Simulate scrolling up while music is playing -> shows Scroll to bottom pill, stays put until clicked
       act(() => {
         useMusicStore.getState().setSession({
           ...useMusicStore.getState().session!,
@@ -1578,35 +1582,66 @@ describe('StandBy Lyrics Panel 4-Mode Sync & Hierarchy Resolver', () => {
         );
       });
 
-      const scrollView = tree!.root.findByType(ScrollView);
       act(() => {
-        scrollView.props.onScrollBeginDrag();
-        scrollView.props.onScroll({
+        listNode.props.onScroll({
           nativeEvent: {
-            contentOffset: {x: 0, y: 80},
+            contentOffset: {x: 0, y: 120},
             contentSize: {width: 400, height: 900},
             layoutMeasurement: {width: 400, height: 380},
           },
         });
-        scrollView.props.onScrollEndDrag();
       });
 
-      // Jump-to-live button appears immediately while user scrolled up
-      expect(
+      const jumpBtn = () =>
         tree!.root.findAll(
           n => n.type === Pressable && n.props.testID === 'chat-jump-to-live',
-        ),
-      ).toHaveLength(1);
+        );
+      expect(jumpBtn()).toHaveLength(1);
 
-      // After idle peek duration elapses while playing, auto-returns to current live lyrics cleanly
+      // Stays available while user reads history; tapping returns smoothly to bottom (offset 0)
       act(() => {
-        jest.advanceTimersByTime(1350);
+        jest.advanceTimersByTime(1500);
       });
-      expect(
-        tree!.root.findAll(
-          n => n.type === Pressable && n.props.testID === 'chat-jump-to-live',
-        ),
-      ).toHaveLength(0);
+      expect(jumpBtn()).toHaveLength(1);
+
+      act(() => {
+        jumpBtn()[0]!.props.onPress();
+      });
+      expect(jumpBtn()).toHaveLength(0);
+
+      // Verify timeline drift guard prevents small IPC jitter from jumping position backward
+      const baseTime = Date.now();
+      act(() => {
+        useMusicStore.getState().setSession({
+          ...useMusicStore.getState().session!,
+          positionMs: 10000,
+          updatedAt: baseTime,
+          isPlaying: true,
+        });
+      });
+      expect(useMusicStore.getState().interpolatedPositionMs).toBe(10000);
+
+      // Small backward IPC jitter (-600ms) stays monotonic instead of going back and forth
+      act(() => {
+        useMusicStore.getState().setSession({
+          ...useMusicStore.getState().session!,
+          positionMs: 9400,
+          updatedAt: baseTime + 50,
+          isPlaying: true,
+        });
+      });
+      expect(useMusicStore.getState().interpolatedPositionMs).toBeGreaterThanOrEqual(10000);
+
+      // Genuine user seek backward (> 1400ms) snaps cleanly
+      act(() => {
+        useMusicStore.getState().setSession({
+          ...useMusicStore.getState().session!,
+          positionMs: 4000,
+          updatedAt: baseTime + 100,
+          isPlaying: true,
+        });
+      });
+      expect(useMusicStore.getState().interpolatedPositionMs).toBe(4000);
     } finally {
       if (tree) act(() => tree!.unmount());
       act(() => {

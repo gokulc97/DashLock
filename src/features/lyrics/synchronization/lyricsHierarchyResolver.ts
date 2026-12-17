@@ -107,17 +107,30 @@ function ensureSyllablesForWord(
   language: string,
   onEstimated: () => void,
 ): LyricSyllable[] {
+  const rawLang = (language ?? '').trim().toLowerCase();
+  const effectiveLang =
+    !rawLang || rawLang === 'und' || rawLang === 'unknown' ? '' : language;
+  const parts = syllabifyWord(word.text, effectiveLang);
+  const effectiveParts = parts.length > 0 ? parts : [word.text];
+
   if (word.syllables && word.syllables.length > 0) {
-    return word.syllables.map(s => {
-      if (s.source === 'estimated' || s.timingOrigin === 'estimated') {
-        onEstimated();
-      }
-      return s;
-    });
+    const isUnsplitEstimatedStub =
+      word.syllables.length === 1 &&
+      effectiveParts.length > 1 &&
+      word.syllables[0]!.source !== 'native' &&
+      word.syllables[0]!.timingOrigin !== 'provider' &&
+      word.syllables[0]!.timingOrigin !== 'manually_verified';
+
+    if (!isUnsplitEstimatedStub) {
+      return word.syllables.map(s => {
+        if (s.source === 'estimated' || s.timingOrigin === 'estimated') {
+          onEstimated();
+        }
+        return s;
+      });
+    }
   }
 
-  const parts = syllabifyWord(word.text, language);
-  const effectiveParts = parts.length > 0 ? parts : [word.text];
   onEstimated();
 
   const weights = effectiveParts.map(p => Math.max(1, p.length));
@@ -249,7 +262,7 @@ export function resolveLyricsHierarchyForDisplay(
           word,
           lineIdx,
           wIdx,
-          doc.language || 'en',
+          doc.language || '',
           markEstimated,
         );
 
