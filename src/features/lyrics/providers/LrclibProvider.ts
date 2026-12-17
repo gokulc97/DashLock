@@ -1,5 +1,7 @@
 import {extractPrimaryArtist, stripFeaturingAndTags} from '@/core/utils/textNormalize';
-import {LyricsProviderCandidate, LyricsSearchQuery} from '../models/lyrics';
+import {parseLrc} from '../engine/lrcParser';
+import {parseLyricsfileYaml} from '../engine/lyricsfileYamlParser';
+import {LyricsProviderCandidate, LyricsSearchQuery, SyncLevel} from '../models/lyrics';
 import {ILyricsProvider} from './ILyricsProvider';
 
 interface LrclibTrackResponse {
@@ -9,9 +11,19 @@ interface LrclibTrackResponse {
   albumName?: string;
   duration?: number;
   instrumental?: boolean;
+  hasWordSync?: boolean;
   plainLyrics?: string;
   syncedLyrics?: string;
+  lyricsfile?: string;
 }
+
+const SYNC_RANK: Record<SyncLevel, number> = {
+  syllable: 5,
+  character: 4,
+  word: 3,
+  line: 2,
+  plain: 1,
+};
 
 function buildQuery(params: Record<string, string>): string {
   return Object.entries(params)
@@ -22,7 +34,8 @@ function buildQuery(params: Record<string, string>): string {
 
 /**
  * Real LRCLIB API provider (https://lrclib.net).
- * Uses Hermes-safe URL encoding and multi-stage search (/get -> /search -> /search?q=).
+ * Inspects both `lyricsfile` (YAML word/syllable/line sync) and `syncedLyrics` (LRC / ELRC),
+ * preferring word-level or syllable-level entries across /get and /search.
  */
 export class LrclibProvider implements ILyricsProvider {
   readonly id = 'lrclib';
@@ -44,6 +57,7 @@ export class LrclibProvider implements ILyricsProvider {
 
     const cleanTitle = stripFeaturingAndTags(query.title);
     const primaryArtist = extractPrimaryArtist(query.artist);
+    const byId = new Map<number, LyricsProviderCandidate>();
 
     // 1. Try exact /api/get when duration is known
     if (query.durationMs && query.durationMs > 0) {
@@ -59,7 +73,12 @@ export class LrclibProvider implements ILyricsProvider {
         if (res.ok) {
           const item = (await res.json()) as LrclibTrackResponse;
           if (item && item.trackName) {
-            return [this.mapItem(item)];
+            const mapped = this.mapItem(item);
+            byId.set(item.id, mapped);
+            // If exact /get already has word or syllable sync, return immediately
+            if (mapped.syncLevel === 'syllable' || mapped.syncLevel === 'word') {
+              return [mapped];
+            }
           }
         }
       } catch {
@@ -67,7 +86,7 @@ export class LrclibProvider implements ILyricsProvider {
       }
     }
 
-    // 2. Structured /api/search with cleaned title + primary artist
+    // 2. Structured /api/search to discover YAML word/syllable-synced versions alongside LRC
     try {
       const qs = buildQuery({
         track_name: cleanTitle || query.title,
@@ -76,29 +95,89 @@ export class LrclibProvider implements ILyricsProvider {
       const res = await fetch(`${this.baseUrl}/search?${qs}`, {headers, signal});
       if (res.ok) {
         const items = (await res.json()) as LrclibTrackResponse[];
-        if (Array.isArray(items) && items.length > 0) {
-          return items.slice(0, 10).map(item => this.mapItem(item));
+        if (Array.isArray(items)) {
+          for (const item of items.slice(0, 12)) {
+            if (item && item.trackName && !byId.has(item.id)) {
+              byId.set(item.id, this.mapItem(item));
+            }
+          }
         }
       }
     } catch {
       // Fall through to free-text search
     }
 
-    // 3. Free-text /api/search?q= fallback for Apple Music / featuring variations
+    const hasWordOrSyllable = () =>
+      Array.from(byId.values()).some(
+        c => c.syncLevel === 'word' || c.syncLevel === 'syllable',
+      );
+
+    if (hasWordOrSyllable()) {
+      return this.sortBySyncGranularity(Array.from(byId.values()));
+    }
+
+    // 3. Free-text /api/search?q= fallback to catch Artist - Title entries with YAML word/syllable sync
     try {
       const qs = buildQuery({q: `${primaryArtist} ${cleanTitle}`});
       const res = await fetch(`${this.baseUrl}/search?${qs}`, {headers, signal});
-      if (!res.ok) return [];
-      const items = (await res.json()) as LrclibTrackResponse[];
-      if (!Array.isArray(items)) return [];
-      return items.slice(0, 10).map(item => this.mapItem(item));
+      if (res.ok) {
+        const items = (await res.json()) as LrclibTrackResponse[];
+        if (Array.isArray(items)) {
+          for (const item of items.slice(0, 12)) {
+            if (item && item.trackName && !byId.has(item.id)) {
+              byId.set(item.id, this.mapItem(item));
+            }
+          }
+        }
+      }
     } catch {
-      return [];
+      // Return whatever we gathered from /get and structured /search
     }
+
+    return this.sortBySyncGranularity(Array.from(byId.values()));
+  }
+
+  private sortBySyncGranularity(candidates: LyricsProviderCandidate[]): LyricsProviderCandidate[] {
+    return candidates.sort((a, b) => SYNC_RANK[b.syncLevel] - SYNC_RANK[a.syncLevel]);
   }
 
   private mapItem(item: LrclibTrackResponse): LyricsProviderCandidate {
-    const hasSynced = Boolean(item.syncedLyrics && item.syncedLyrics.trim().length > 0);
+    const durationMs = Math.round((item.duration ?? 0) * 1000);
+    const rawLrc = item.syncedLyrics?.trim() ?? '';
+    const rawYaml = item.lyricsfile?.trim() ?? '';
+
+    const yamlParsed = rawYaml ? parseLyricsfileYaml(rawYaml, durationMs) : null;
+    const lrcParsed = rawLrc ? parseLrc(rawLrc, durationMs) : null;
+
+    const yamlRank = yamlParsed && yamlParsed.lines.length > 0 ? SYNC_RANK[yamlParsed.syncLevel] : 0;
+    const lrcRank = lrcParsed && lrcParsed.lines.length > 0 ? SYNC_RANK[lrcParsed.syncLevel] : 0;
+
+    // Prefer Lyricsfile YAML whenever it supplies word/syllable timing or beats/matches LRC
+    if (yamlParsed && yamlRank > 0 && yamlRank >= lrcRank && (yamlRank >= SYNC_RANK.word || lrcRank === 0)) {
+      return {
+        id: `lrclib:${item.id}`,
+        sourceTrackId: String(item.id),
+        sourceUrl: `https://lrclib.net/api/get/${item.id}`,
+        originalFormat: 'Lyricsfile YAML',
+        title: item.trackName,
+        artist: item.artistName,
+        album: item.albumName,
+        durationMs,
+        provider: this.id,
+        syncLevel: yamlParsed.syncLevel,
+        timingSource: yamlParsed.syncLevel === 'plain' ? 'none' : 'native',
+        language: yamlParsed.language,
+        plainLyrics: item.plainLyrics || yamlParsed.plainLyrics,
+        syncedLyrics: item.syncedLyrics,
+        syllableLines: yamlParsed.lines,
+        rawSourcePayload: item.lyricsfile,
+        isInstrumental: Boolean(item.instrumental ?? yamlParsed.isInstrumental),
+      };
+    }
+
+    const lrcLevel: SyncLevel = lrcParsed?.syncLevel ?? (rawLrc ? 'line' : 'plain');
+    const hasSynced = Boolean(rawLrc);
+
     return {
       id: `lrclib:${item.id}`,
       sourceTrackId: String(item.id),
@@ -107,9 +186,9 @@ export class LrclibProvider implements ILyricsProvider {
       title: item.trackName,
       artist: item.artistName,
       album: item.albumName,
-      durationMs: Math.round((item.duration ?? 0) * 1000),
+      durationMs,
       provider: this.id,
-      syncLevel: hasSynced ? 'line' : 'plain',
+      syncLevel: lrcLevel,
       timingSource: hasSynced ? 'native' : 'none',
       plainLyrics: item.plainLyrics ?? '',
       syncedLyrics: item.syncedLyrics,

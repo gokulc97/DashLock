@@ -564,6 +564,17 @@ function inferFormatInfo(
     return {extension: 'yrc', formatLabel: 'YRC', mimeType: 'application/octet-stream'};
   }
   if (
+    fmt.includes('yaml') ||
+    fmt.includes('lyricsfile') ||
+    /^version:\s*['"]?1\.0['"]?/m.test(trimmed)
+  ) {
+    return {
+      extension: 'yaml',
+      formatLabel: originalFormat || 'Lyricsfile YAML',
+      mimeType: 'text/yaml',
+    };
+  }
+  if (
     fmt.includes('lrc') ||
     /^\[(ar|ti|al|au|by|length|offset|re|ve):/im.test(trimmed) ||
     /^\[\d{1,2}:\d{2}/m.test(trimmed)

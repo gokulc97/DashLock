@@ -185,7 +185,7 @@ describe('Lyrics Provenance, Info Page, Read-Only Preview & 4-Level Hierarchical
     const caps = getProviderCapabilitiesCatalog();
     const byId = Object.fromEntries(caps.map(c => [c.id, c]));
     expect(byId.lrclib!.line).toBe('supported');
-    expect(byId.lrclib!.word).toBe('not_provided');
+    expect(byId.lrclib!.word).toBe('supported');
     expect(byId.genius!.line).toBe('not_supported');
     expect(byId.lyricsovh!.line).toBe('not_supported');
     expect(byId.apple_music!.syllable).toBe('supported');
