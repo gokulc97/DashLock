@@ -19,7 +19,7 @@ jest.mock('react-native-reanimated', () => {
 });
 
 import React from 'react';
-import {Pressable, StyleSheet, View} from 'react-native';
+import {Pressable, ScrollView, StyleSheet, View} from 'react-native';
 import renderer, {act} from 'react-test-renderer';
 import {useLyricsStore} from '@/app/store/useLyricsStore';
 import {useMusicStore} from '@/app/store/useMusicStore';
@@ -29,6 +29,7 @@ import {fromCanonicalToLyricsDocument} from '@/features/lyrics/canonical/lyricsJ
 import {LyricsWidget} from '@/features/dashboard/widgets/LyricsWidget';
 import {
   buildChatConversation,
+  getRevealedSyllableCount,
   getRevealedWordCount,
 } from '@/features/lyrics/components/chatConversationModel';
 import {KaraokeLineText} from '@/features/lyrics/components/KaraokeLineText';
@@ -1218,22 +1219,42 @@ describe('StandBy Lyrics Panel 4-Mode Sync & Hierarchy Resolver', () => {
       retrievedAt: Date.now(),
     };
 
-    // 1. Conversation builder produces Rich Card at intro & post-interlude gap, alternating left/right bubbles
+    // 1. Conversation builder distributes random left/right Rich Map Cards across entire track
+    // even when inter-line gaps are short, plus alternating left/right bubble groups
     const conversation = buildChatConversation(chatDoc);
     expect(conversation).toHaveLength(6);
     expect(conversation[0]?.kind).toBe('rich_card');
-    expect(conversation[1]?.kind).toBe('incoming');
-    expect(conversation[1]?.side).toBe('left');
-    expect(conversation[2]?.kind).toBe('incoming');
-    expect(conversation[2]?.isLastInGroup).toBe(true);
-    expect(conversation[1]?.isLastInGroup).toBe(false);
-    expect(conversation[3]?.kind).toBe('outgoing');
-    expect(conversation[3]?.side).toBe('right');
-    expect(conversation[5]?.kind).toBe('rich_card'); // >= 1600ms pause gap promotes new Rich Card
+    expect(conversation[5]?.kind).toBe('rich_card'); // >= 950ms pause gap promotes another Rich Card
+
+    // Build a 14-line continuous song (uniform 100ms gaps) -> must still spawn both left & right map cards
+    const continuousSong: LyricsDocument = {
+      ...chatDoc,
+      id: 'continuous_14_lines',
+      lines: Array.from({length: 14}, (_, i) => ({
+        index: i,
+        text: `Continuous lyric phrase number ${i + 1}`,
+        startTimeMs: i * 1000,
+        endTimeMs: i * 1000 + 900,
+      })),
+    };
+    const continuousConvo = buildChatConversation(continuousSong);
+    const mapCards = continuousConvo.filter(b => b.kind === 'rich_card');
+    expect(mapCards.length).toBeGreaterThanOrEqual(3);
+    expect(mapCards.some(c => c.side === 'left')).toBe(true);
+    expect(mapCards.some(c => c.side === 'right')).toBe(true);
+    expect(continuousConvo.some(b => b.kind === 'incoming')).toBe(true);
+    expect(continuousConvo.some(b => b.kind === 'outgoing')).toBe(true);
 
     expect(
       getRevealedWordCount(chatDoc.lines[1]!.words!, 3700, 'word', false, false),
     ).toBe(2); // 'Daily' & 'told' revealed at 3700ms; 'the' & 'people' still hidden
+
+    const line1TestID = `chat-bubble-${conversation[1]!.kind}-1`;
+    const line3Descriptor = conversation[3]!;
+    const line3TestID =
+      line3Descriptor.kind === 'rich_card'
+        ? `chat-rich-card-${line3Descriptor.side}-3`
+        : `chat-bubble-${line3Descriptor.kind}-3`;
 
     // 2. Selecting Chat in LyricsAnimationStudio activates 'chat_messages'
     let studioTree: renderer.ReactTestRenderer | null = null;
@@ -1297,34 +1318,34 @@ describe('StandBy Lyrics Panel 4-Mode Sync & Hierarchy Resolver', () => {
       });
 
       const richCard0 = chatTree!.root.findAll(
-        n => n.type === View && n.props.testID === 'chat-rich-card-0',
+        n => n.type === View && n.props.testID === `chat-rich-card-${conversation[0]!.side}-0`,
       );
-      const incoming1 = chatTree!.root.findAll(
-        n => n.type === View && n.props.testID === 'chat-bubble-incoming-1',
+      const bubble1 = chatTree!.root.findAll(
+        n => n.type === View && n.props.testID === line1TestID,
       );
       const detailPill = chatTree!.root.findAll(
         n => n.type === View && n.props.testID === 'chat-session-detail-pill',
       );
       expect(richCard0).toHaveLength(1);
-      expect(incoming1).toHaveLength(1);
+      expect(bubble1).toHaveLength(1);
       expect(detailPill).toHaveLength(1);
 
       const pillText = extractText(detailPill[0]!.children);
       expect(pillText).toContain('Travesty');
       expect(pillText).toContain('Galaxy Buds3 Pro');
 
-      const incoming1Text = extractText(incoming1[0]!.children);
-      expect(incoming1Text).toContain('Daily');
-      expect(incoming1Text).toContain('told');
+      const bubble1Text = extractText(bubble1[0]!.children);
+      expect(bubble1Text).toContain('Daily');
+      expect(bubble1Text).toContain('told');
       // Future unstarted words in line 1 must not appear yet
-      expect(incoming1Text).not.toContain('people');
+      expect(bubble1Text).not.toContain('people');
 
       // English Chat word text applies bundled Raybees font cleanly
-      const incomingTexts = incoming1[0]!.findAllByType('Text' as any);
-      const firstWordText = incomingTexts.find(n => extractText(n.children).includes('Daily'));
+      const bubble1Texts = bubble1[0]!.findAllByType('Text' as any);
+      const firstWordText = bubble1Texts.find(n => extractText(n.children).includes('Daily'));
       expect(StyleSheet.flatten(firstWordText?.props.style)?.fontFamily).toBe('Raybees-Regular');
 
-      // 4. Advance playback to outgoing blue bubble (line 3) & test backward seek cleanup
+      // 4. Advance playback to line 3 bubble & test backward seek cleanup
       act(() => {
         useMusicStore.getState().setSession({
           ...useMusicStore.getState().session!,
@@ -1342,13 +1363,13 @@ describe('StandBy Lyrics Panel 4-Mode Sync & Hierarchy Resolver', () => {
         );
       });
 
-      const outgoing3 = chatTree!.root.findAll(
-        n => n.type === View && n.props.testID === 'chat-bubble-outgoing-3',
+      const bubble3 = chatTree!.root.findAll(
+        n => n.type === View && n.props.testID === line3TestID,
       );
-      expect(outgoing3).toHaveLength(1);
-      expect(extractText(outgoing3[0]!.children)).toContain('You');
-      expect(extractText(outgoing3[0]!.children)).toContain('know');
-      expect(extractText(outgoing3[0]!.children)).not.toContain('sticks');
+      expect(bubble3).toHaveLength(1);
+      expect(extractText(bubble3[0]!.children)).toContain('You');
+      expect(extractText(bubble3[0]!.children)).toContain('know');
+      expect(extractText(bubble3[0]!.children)).not.toContain('sticks');
 
       // Backward seek to line 0 un-renders line 3 & line 1 cleanly
       act(() => {
@@ -1370,12 +1391,12 @@ describe('StandBy Lyrics Panel 4-Mode Sync & Hierarchy Resolver', () => {
 
       expect(
         chatTree!.root.findAll(
-          n => n.type === View && n.props.testID === 'chat-bubble-outgoing-3',
+          n => n.type === View && n.props.testID === line3TestID,
         ),
       ).toHaveLength(0);
       expect(
         chatTree!.root.findAll(
-          n => n.type === View && n.props.testID === 'chat-bubble-incoming-1',
+          n => n.type === View && n.props.testID === line1TestID,
         ),
       ).toHaveLength(0);
 
@@ -1402,6 +1423,196 @@ describe('StandBy Lyrics Panel 4-Mode Sync & Hierarchy Resolver', () => {
         useSettingsStore.getState().updateLyricsStyle({fontFamily: 'poppins'});
         useSettingsStore.getState().updateSettings({lyricsPresentation: 'apple_music'});
       });
+    }
+  });
+
+  it('reveals Chat lyrics smoothly syllable-by-syllable without hyphens and auto-returns after scrolling up while playing', () => {
+    jest.useFakeTimers();
+    const extractText = (item: any): string => {
+      if (typeof item === 'string' || typeof item === 'number') return String(item);
+      if (Array.isArray(item)) return item.map(extractText).join('');
+      if (item && item.children) return extractText(item.children);
+      return '';
+    };
+
+    const sylChatDoc: LyricsDocument = {
+      id: 'syl_chat_doc',
+      title: 'Beautiful Sky',
+      artist: 'Demo Artist',
+      album: 'Aurora EP',
+      durationMs: 10000,
+      language: 'en',
+      syncLevel: 'syllable',
+      provider: 'lrclib',
+      confidence: 1,
+      plainLyrics: 'beautiful morning',
+      lines: [
+        {
+          index: 0,
+          text: 'beautiful morning',
+          startTimeMs: 1000,
+          endTimeMs: 3000,
+          words: [
+            {
+              id: 'w_bea',
+              text: 'beautiful',
+              startTimeMs: 1000,
+              endTimeMs: 2200,
+              syllables: [
+                {id: 's0', text: 'beau', startTimeMs: 1000, endTimeMs: 1400, confidence: 1, source: 'native'},
+                {id: 's1', text: 'ti', startTimeMs: 1400, endTimeMs: 1800, confidence: 1, source: 'native'},
+                {id: 's2', text: 'ful', startTimeMs: 1800, endTimeMs: 2200, confidence: 1, source: 'native'},
+              ],
+            },
+            {
+              id: 'w_morn',
+              text: 'morning',
+              startTimeMs: 2200,
+              endTimeMs: 3000,
+              syllables: [
+                {id: 's3', text: 'morn', startTimeMs: 2200, endTimeMs: 2600, confidence: 1, source: 'native'},
+                {id: 's4', text: 'ing', startTimeMs: 2600, endTimeMs: 3000, confidence: 1, source: 'native'},
+              ],
+            },
+          ],
+        },
+      ],
+      retrievedAt: Date.now(),
+    };
+
+    expect(getRevealedSyllableCount(sylChatDoc.lines[0]!.words![0]!, 1150, 'syllable', false, false)).toBe(1);
+    expect(getRevealedSyllableCount(sylChatDoc.lines[0]!.words![0]!, 1550, 'syllable', false, false)).toBe(2);
+    expect(getRevealedSyllableCount(sylChatDoc.lines[0]!.words![0]!, 1950, 'syllable', false, false)).toBe(3);
+
+    const startedAt = Date.now();
+    useMusicStore.getState().setSession({
+      sessionId: 'chat-syl-1',
+      packageName: 'com.apple.android.music',
+      appName: 'Apple Music',
+      title: 'Beautiful Sky',
+      artist: 'Demo Artist',
+      album: 'Aurora EP',
+      artworkUri: null,
+      durationMs: 10000,
+      positionMs: 1150,
+      isPlaying: false,
+      playbackState: 'paused',
+      playbackSpeed: 1,
+      canPlay: true,
+      canPause: true,
+      canSkipNext: true,
+      canSkipPrevious: true,
+      canSeek: true,
+      updatedAt: startedAt,
+    });
+    useLyricsStore.getState().setDocument(sylChatDoc, 'syllable');
+    useLyricsStore.getState().updatePosition(1150, 'syllable');
+
+    let tree: renderer.ReactTestRenderer | null = null;
+    try {
+      act(() => {
+        tree = renderer.create(
+          React.createElement(SynchronizedLyricsView, {
+            document: useLyricsStore.getState().document,
+            syncState: useLyricsStore.getState().syncState,
+            styleSettings: useSettingsStore.getState().lyricsStyle,
+            presentation: 'chat_messages',
+            displayMode: 'syllable',
+          }),
+        );
+      });
+
+      const convo0 = buildChatConversation(sylChatDoc)[0]!;
+      const card = () =>
+        tree!.root.find(
+          n => n.type === View && n.props.testID === `chat-rich-card-${convo0.side}-0`,
+        );
+
+      // At 1150ms only 1st syllable ('beau') entered — NOT 'ti' or 'ful'
+      const t1 = extractText(card().children);
+      expect(t1).toContain('beau');
+      expect(t1).not.toContain('ti');
+      expect(t1).not.toContain('ful');
+      expect(t1).not.toContain('beau-ti');
+
+      // Advance to 1550ms -> 'beauti' joined smoothly without hyphens, 'ful' not yet visible
+      act(() => {
+        useMusicStore.getState().setSession({
+          ...useMusicStore.getState().session!,
+          positionMs: 1550,
+        });
+        useLyricsStore.getState().updatePosition(1550, 'syllable');
+        tree!.update(
+          React.createElement(SynchronizedLyricsView, {
+            document: useLyricsStore.getState().document,
+            syncState: useLyricsStore.getState().syncState,
+            styleSettings: useSettingsStore.getState().lyricsStyle,
+            presentation: 'chat_messages',
+            displayMode: 'syllable',
+          }),
+        );
+      });
+      const t2 = extractText(card().children);
+      expect(t2).toContain('beauti');
+      expect(t2).not.toContain('ful');
+      expect(t2).not.toContain('-');
+
+      // Simulate scrolling up while music is playing -> shows jump pill, then auto-returns to live
+      act(() => {
+        useMusicStore.getState().setSession({
+          ...useMusicStore.getState().session!,
+          isPlaying: true,
+          playbackState: 'playing',
+          positionMs: 1950,
+          updatedAt: Date.now(),
+        });
+        useLyricsStore.getState().updatePosition(1950, 'syllable');
+        tree!.update(
+          React.createElement(SynchronizedLyricsView, {
+            document: useLyricsStore.getState().document,
+            syncState: useLyricsStore.getState().syncState,
+            styleSettings: useSettingsStore.getState().lyricsStyle,
+            presentation: 'chat_messages',
+            displayMode: 'syllable',
+          }),
+        );
+      });
+
+      const scrollView = tree!.root.findByType(ScrollView);
+      act(() => {
+        scrollView.props.onScrollBeginDrag();
+        scrollView.props.onScroll({
+          nativeEvent: {
+            contentOffset: {x: 0, y: 80},
+            contentSize: {width: 400, height: 900},
+            layoutMeasurement: {width: 400, height: 380},
+          },
+        });
+        scrollView.props.onScrollEndDrag();
+      });
+
+      // Jump-to-live button appears immediately while user scrolled up
+      expect(
+        tree!.root.findAll(
+          n => n.type === Pressable && n.props.testID === 'chat-jump-to-live',
+        ),
+      ).toHaveLength(1);
+
+      // After idle peek duration elapses while playing, auto-returns to current live lyrics cleanly
+      act(() => {
+        jest.advanceTimersByTime(1350);
+      });
+      expect(
+        tree!.root.findAll(
+          n => n.type === Pressable && n.props.testID === 'chat-jump-to-live',
+        ),
+      ).toHaveLength(0);
+    } finally {
+      if (tree) act(() => tree!.unmount());
+      act(() => {
+        useMusicStore.getState().setSession(null);
+      });
+      jest.useRealTimers();
     }
   });
 });

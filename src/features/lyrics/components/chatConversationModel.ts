@@ -17,6 +17,20 @@ export interface ChatBubbleDescriptor {
   isLastInGroup: boolean;
   gapFromPrevMs: number;
   timestampLabel: string;
+  mapVariant: number;
+}
+
+/**
+ * Lightweight deterministic FNV-1a string hash so random-looking left/right placement
+ * and Rich Map Card selection stay consistent across re-renders and seeking.
+ */
+function hashSeed(input: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < input.length; i += 1) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
 }
 
 /**
@@ -70,41 +84,68 @@ export function formatMusicSourceLabel(
 }
 
 /**
- * Groups lyric lines into alternating iMessage conversation turns and Rich Track Cards,
- * matching the natural cadence of phrases, vocal call/response, and musical interludes.
+ * Groups lyric lines into pseudo-random alternating left/right iMessage turns and
+ * alternating left/right Rich Map Cards distributed throughout the entire song.
  */
 export function buildChatConversation(doc: LyricsDocument): ChatBubbleDescriptor[] {
   const lines = doc.lines ?? [];
   if (lines.length === 0) return [];
 
+  const seedBase = `${doc.id || doc.title || 'track'}:${doc.artist || ''}`;
   const result: ChatBubbleDescriptor[] = [];
+
   let currentSide: 'left' | 'right' = 'left';
   let currentRunCount = 0;
   let bubblesSinceRichCard = 0;
+  let nextCardInterval = 3 + (hashSeed(`${seedBase}:init`) % 3); // 3..5 lines
+  let lastRichCardSide: 'left' | 'right' = 'right';
+  let cardCount = 0;
 
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i]!;
     const prev = i > 0 ? lines[i - 1] : undefined;
     const gapFromPrevMs = prev ? Math.max(0, line.startTimeMs - prev.endTimeMs) : 0;
+    const lineHash = hashSeed(`${seedBase}:${i}:${line.text}`);
 
-    // Opening line or post-interlude phrase reset gets the signature Rich Track Card
+    // Distribute Rich Map Cards both on opening, natural musical breaks, and organically every 3–5 bubbles
     const shouldPromoteToRichCard =
-      i === 0 || (gapFromPrevMs >= 1600 && bubblesSinceRichCard >= 4);
+      i === 0 ||
+      (gapFromPrevMs >= 950 && bubblesSinceRichCard >= 2) ||
+      bubblesSinceRichCard >= nextCardInterval;
 
     if (shouldPromoteToRichCard) {
+      let cardSide: 'left' | 'right';
+      if (i === 0) {
+        cardSide = (lineHash & 1) === 0 ? 'left' : 'right';
+      } else {
+        // Vary left/right organically while avoiding trapping all map cards on one side
+        const randomSide: 'left' | 'right' = (lineHash & 1) === 0 ? 'left' : 'right';
+        cardSide =
+          randomSide === lastRichCardSide && (cardCount % 2 === 1 || (lineHash & 2) === 0)
+            ? lastRichCardSide === 'left'
+              ? 'right'
+              : 'left'
+            : randomSide;
+      }
+
       result.push({
         lineIndex: i,
         line,
         kind: 'rich_card',
-        side: 'left',
+        side: cardSide,
         isFirstInGroup: true,
         isLastInGroup: true,
         gapFromPrevMs,
         timestampLabel: formatPlaybackMmSs(line.startTimeMs),
+        mapVariant: (cardCount + (lineHash % 3)) % 3,
       });
-      currentSide = 'left';
+
+      lastRichCardSide = cardSide;
+      cardCount += 1;
+      currentSide = cardSide === 'left' ? 'right' : 'left';
       currentRunCount = 0;
       bubblesSinceRichCard = 0;
+      nextCardInterval = 3 + ((lineHash >>> 3) % 3); // next map card after 3..5 bubbles
       continue;
     }
 
@@ -112,15 +153,16 @@ export function buildChatConversation(doc: LyricsDocument): ChatBubbleDescriptor
     const prevTrimmed = prev?.text.trim() ?? '';
     const isParentheticalTurn =
       trimmed.startsWith('(') && !prevTrimmed.startsWith('(');
+    const maxRunOnSide = 1 + ((lineHash >>> 5) % 2); // 1 or 2 bubbles per turn
 
     if (bubblesSinceRichCard === 0) {
-      // First normal bubble immediately following a Rich Card starts left incoming grey
-      currentSide = 'left';
+      // First normal bubble after a map card starts cleanly on opposite/varied side
+      currentSide = (lineHash & 1) === 0 ? 'left' : 'right';
       currentRunCount = 1;
     } else if (
       isParentheticalTurn ||
-      gapFromPrevMs >= 460 ||
-      currentRunCount >= 2
+      gapFromPrevMs >= 420 ||
+      currentRunCount >= maxRunOnSide
     ) {
       currentSide = currentSide === 'left' ? 'right' : 'left';
       currentRunCount = 1;
@@ -138,6 +180,7 @@ export function buildChatConversation(doc: LyricsDocument): ChatBubbleDescriptor
       isLastInGroup: true,
       gapFromPrevMs,
       timestampLabel: formatPlaybackMmSs(line.startTimeMs),
+      mapVariant: 0,
     });
   }
 
@@ -207,6 +250,39 @@ export function getRevealedWordCount(
 }
 
 /**
+ * Determines how many syllables inside an active word are currently revealed at `posMs`
+ * when in `syllable` mode so syllables enter smoothly one by one like live typing.
+ */
+export function getRevealedSyllableCount(
+  word: LyricWord,
+  posMs: number,
+  displayMode: LyricsDisplayMode,
+  isPast: boolean,
+  isPlain: boolean,
+): number {
+  const syls = word.syllables ?? [];
+  if (syls.length <= 1) return syls.length;
+  if (
+    isPast ||
+    isPlain ||
+    displayMode !== 'syllable' ||
+    posMs >= word.endTimeMs
+  ) {
+    return syls.length;
+  }
+
+  let revealed = 0;
+  for (let i = 0; i < syls.length; i += 1) {
+    if (posMs >= syls[i]!.startTimeMs) {
+      revealed = i + 1;
+    } else {
+      break;
+    }
+  }
+  return Math.max(1, revealed);
+}
+
+/**
  * Finds the next exact timeline event (line, word, syllable, phoneme, or typing gap onset)
  * so ChatLyricsView updates cleanly on exact musical boundaries without wasteful polling.
  */
@@ -256,8 +332,10 @@ export function findNextChatBoundaryMs(
     const nextLine = doc.lines[syncState.lineIndex + 1];
     if (nextLine) {
       pick(nextLine.startTimeMs);
-      if (posMs >= activeLine.endTimeMs && nextLine.startTimeMs - activeLine.endTimeMs > 300) {
-        // Trigger typing dot entrance cleanly slightly after line finishes
+      if (
+        posMs >= activeLine.endTimeMs &&
+        nextLine.startTimeMs - activeLine.endTimeMs > 300
+      ) {
         pick(activeLine.endTimeMs + 40);
       }
     }

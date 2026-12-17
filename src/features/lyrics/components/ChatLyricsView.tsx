@@ -1,6 +1,9 @@
 import React, {useCallback, useEffect, useId, useMemo, useRef, useState} from 'react';
 import {
   Image,
+  NativeScrollEvent,
+  NativeSyntheticEvent,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -30,7 +33,7 @@ import {useSystemStore} from '@/app/store/useSystemStore';
 import {useSafeInsets} from '@/core/hooks/useSafeInsets';
 import {useTheme} from '@/core/theme/ThemeContext';
 import {LyricsDisplayMode, LyricsStyleSettings} from '@/core/types';
-import {ActiveSyncState, LyricsDocument, LyricWord} from '../models/lyrics';
+import {ActiveSyncState, LyricsDocument, LyricSyllable, LyricWord} from '../models/lyrics';
 import {resolveLyricsColorsForMode} from '../synchronization/lyricsColorResolver';
 import {resolveLyricsFontFamily} from '../synchronization/lyricsFontResolver';
 import {resolveLyricsHierarchyForDisplay} from '../synchronization/lyricsHierarchyResolver';
@@ -43,6 +46,7 @@ import {
   formatChatDayTimeStamp,
   formatMusicSourceLabel,
   formatPlaybackMmSs,
+  getRevealedSyllableCount,
   getRevealedWordCount,
   resolveBubbleWords,
 } from './chatConversationModel';
@@ -58,6 +62,20 @@ interface ChatLyricsViewProps {
 }
 
 const MAX_RENDERED_HISTORY_BUBBLES = 28;
+const SCROLL_AWAY_THRESHOLD_PX = 42;
+const SCROLL_AUTO_RETURN_DELAY_MS = 1200;
+
+const MAP_ROUTE_VARIANTS: readonly string[] = [
+  'M 22 68 Q 92 40 144 64 T 268 48 L 320 62',
+  'M 18 42 Q 108 78 176 46 T 282 70 L 334 52',
+  'M 26 84 Q 98 34 186 58 T 274 36 L 328 54',
+];
+
+const MAP_PIN_COORDS: ReadonlyArray<{cx: number; cy: number}> = [
+  {cx: 268, cy: 48},
+  {cx: 176, cy: 46},
+  {cx: 274, cy: 36},
+];
 
 /**
  * Crisp curved Apple Messages / iMessage bottom bubble tail rendered as vector SVG.
@@ -119,56 +137,51 @@ const RadarBeaconPulse: React.FC<{accentColor: string}> = React.memo(
             ringStyle,
           ]}
         />
-        <View style={[styles.radarOuterDot, {borderColor: '#FFFFFF', backgroundColor: '#0A84FF'}]} />
+        <View
+          style={[
+            styles.radarOuterDot,
+            {borderColor: '#FFFFFF', backgroundColor: '#0A84FF'},
+          ]}
+        />
       </View>
     );
   },
 );
 
 /**
- * Individual word token animated cleanly on UI thread with pop-in scale overshoot (`0.78 -> 1.15 -> 1.0`).
- * Supports Word, joined Syllable (no hyphens/boxes), Line, and Phoneme granularities.
+ * Individual syllable revealed smoothly on UI thread as the singer hits that syllable,
+ * joined seamlessly without hyphens or gaps into its natural word cluster.
  */
-interface ChatAnimatedWordProps {
-  word: LyricWord;
-  wordIndex: number;
-  totalWords: number;
-  isCurrentWord: boolean;
-  isBubblePast: boolean;
-  posMs: number;
-  displayMode: LyricsDisplayMode;
+interface ChatAnimatedSyllableProps {
+  syllable: LyricSyllable;
+  isCurrent: boolean;
+  isSettledInitial: boolean;
   fontSize: number;
+  lineHeight: number;
   fontFamily?: string;
   textColor: string;
   activeTextColor: string;
-  upcomingTextColor: string;
   glowColor: string;
 }
 
-const ChatAnimatedWord: React.FC<ChatAnimatedWordProps> = React.memo(
+const ChatAnimatedSyllable: React.FC<ChatAnimatedSyllableProps> = React.memo(
   ({
-    word,
-    wordIndex,
-    totalWords,
-    isCurrentWord,
-    isBubblePast,
-    posMs,
-    displayMode,
+    syllable,
+    isCurrent,
+    isSettledInitial,
     fontSize,
+    lineHeight,
     fontFamily,
     textColor,
     activeTextColor,
-    upcomingTextColor,
     glowColor,
   }) => {
-    const startSettled = isBubblePast || displayMode === 'line';
-    const reveal = useSharedValue(startSettled ? 1 : 0);
-
-    const wordDurMs = Math.max(80, word.endTimeMs - word.startTimeMs);
-    const enterDurMs = Math.min(240, Math.max(115, Math.round(wordDurMs * 0.58)));
+    const reveal = useSharedValue(isSettledInitial ? 1 : 0);
+    const sylDurMs = Math.max(70, syllable.endTimeMs - syllable.startTimeMs);
+    const enterDurMs = Math.min(185, Math.max(85, Math.round(sylDurMs * 0.65)));
 
     useEffect(() => {
-      if (startSettled) {
+      if (isSettledInitial) {
         reveal.value = 1;
         return;
       }
@@ -176,17 +189,119 @@ const ChatAnimatedWord: React.FC<ChatAnimatedWordProps> = React.memo(
         duration: enterDurMs,
         easing: Easing.inOut(Easing.quad),
       });
-    }, [startSettled, enterDurMs, reveal]);
+    }, [isSettledInitial, enterDurMs, reveal]);
 
-    const animatedWordStyle = useAnimatedStyle(() => {
+    const animatedSylStyle = useAnimatedStyle(() => {
       'worklet';
       const p = reveal.value;
       const inv = 1 - p;
       const easeOut = 1 - inv * inv;
+      const popOvershoot = Math.sin(Math.PI * p) * 0.14;
+      const scale = isSettledInitial ? 1 : 0.74 + 0.26 * easeOut + popOvershoot;
+      const opacity = isSettledInitial ? 1 : Math.min(1, p * 2.45);
+      const translateY = isSettledInitial ? 0 : 4.5 * inv * inv;
+
+      return {
+        opacity,
+        transform: [{translateY}, {scale}],
+      };
+    });
+
+    return (
+      <Animated.View style={[styles.syllableInlineItem, animatedSylStyle]}>
+        <Text
+          style={[
+            styles.wordText,
+            {
+              fontSize,
+              lineHeight,
+              fontFamily,
+              color: isCurrent ? activeTextColor : textColor,
+              fontWeight: isCurrent ? '800' : '600',
+              textShadowColor: isCurrent ? glowColor : 'transparent',
+              textShadowRadius: isCurrent ? 7 : 0,
+            },
+          ]}>
+          {syllable.text}
+        </Text>
+      </Animated.View>
+    );
+  },
+);
+
+/**
+ * Individual word token animated cleanly on UI thread with pop-in scale overshoot (`0.78 -> 1.15 -> 1.0`).
+ * In `syllable` mode, streams each syllable individually like smooth live typing without hyphens.
+ */
+interface ChatAnimatedWordProps {
+  lineIndex: number;
+  word: LyricWord;
+  wordIndex: number;
+  totalWords: number;
+  isCurrentWord: boolean;
+  isBubblePast: boolean;
+  isPlain: boolean;
+  posMs: number;
+  displayMode: LyricsDisplayMode;
+  fontSize: number;
+  fontFamily?: string;
+  textColor: string;
+  activeTextColor: string;
+  glowColor: string;
+}
+
+const ChatAnimatedWord: React.FC<ChatAnimatedWordProps> = React.memo(
+  ({
+    lineIndex,
+    word,
+    wordIndex,
+    totalWords,
+    isCurrentWord,
+    isBubblePast,
+    isPlain,
+    posMs,
+    displayMode,
+    fontSize,
+    fontFamily,
+    textColor,
+    activeTextColor,
+    glowColor,
+  }) => {
+    const startSettled = isBubblePast || isPlain || displayMode === 'line';
+    const reveal = useSharedValue(startSettled ? 1 : 0);
+
+    const wordDurMs = Math.max(80, word.endTimeMs - word.startTimeMs);
+    const enterDurMs = Math.min(240, Math.max(115, Math.round(wordDurMs * 0.58)));
+
+    const isSyllableStreaming =
+      displayMode === 'syllable' &&
+      !isBubblePast &&
+      !isPlain &&
+      Boolean(word.syllables && word.syllables.length > 1);
+
+    useEffect(() => {
+      if (startSettled || isSyllableStreaming) {
+        reveal.value = 1;
+        return;
+      }
+      reveal.value = withTiming(1, {
+        duration: enterDurMs,
+        easing: Easing.inOut(Easing.quad),
+      });
+    }, [startSettled, isSyllableStreaming, enterDurMs, reveal]);
+
+    const animatedWordStyle = useAnimatedStyle(() => {
+      'worklet';
+      if (startSettled || isSyllableStreaming) {
+        return {opacity: 1, transform: [{translateY: 0}, {scale: 1}]};
+      }
+      const p = reveal.value;
+      const inv = 1 - p;
+      const easeOut = 1 - inv * inv;
       const popOvershoot = Math.sin(Math.PI * p) * 0.16;
-      const scale = startSettled ? 1 : 0.78 + 0.22 * easeOut + popOvershoot;
-      const opacity = startSettled ? 1 : Math.min(1, p * 2.35);
-      const translateY = startSettled ? 0 : 6 * inv * inv;
+      const scale = 0.78 + 0.22 * easeOut + popOvershoot;
+      const opacity = Math.min(1, p * 2.35);
+      const translateY = 6 * inv * inv;
 
       return {
         opacity,
@@ -195,51 +310,49 @@ const ChatAnimatedWord: React.FC<ChatAnimatedWordProps> = React.memo(
     });
 
     const trailingSpace = wordIndex < totalWords - 1 ? ' ' : '';
-    const lineHeight = Math.round(fontSize * 1.28);
+    const lineHeight = Math.round(fontSize * 1.32);
 
-    // Joined natural syllable mode (zero hyphens, zero per-syllable boxes)
-    if (
-      displayMode === 'syllable' &&
-      !isBubblePast &&
-      word.syllables &&
-      word.syllables.length > 1
-    ) {
+    // Smooth syllable-by-syllable kinetic typing (NO hyphens, NO gaps between syllables)
+    if (isSyllableStreaming && word.syllables) {
+      const revealedSylCount = getRevealedSyllableCount(
+        word,
+        posMs,
+        displayMode,
+        isBubblePast,
+        isPlain,
+      );
+      const visibleSyllables = word.syllables.slice(0, revealedSylCount);
+
       return (
-        <Animated.View style={[styles.wordInlineWrapper, animatedWordStyle]}>
-          <Text
-            style={[
-              styles.wordText,
-              {
-                fontSize,
-                lineHeight,
-                fontFamily,
-              },
-            ]}>
-            {word.syllables.map((syl, sIdx) => {
-              const isSylActive =
-                posMs >= syl.startTimeMs && posMs < syl.endTimeMs;
-              const isSylCompleted = posMs >= syl.endTimeMs;
-              const color = isSylActive
-                ? activeTextColor
-                : isSylCompleted
-                ? textColor
-                : upcomingTextColor;
-              return (
-                <Text
-                  key={syl.id ?? `${wordIndex}-s-${sIdx}`}
-                  style={{
-                    color,
-                    fontWeight: isSylActive ? '800' : '700',
-                    textShadowColor: isSylActive ? glowColor : 'transparent',
-                    textShadowRadius: isSylActive ? 7 : 0,
-                  }}>
-                  {syl.text}
-                </Text>
-              );
-            })}
-            {trailingSpace ? <Text>{trailingSpace}</Text> : null}
-          </Text>
-        </Animated.View>
+        <View style={styles.syllableWordCluster}>
+          {visibleSyllables.map((syl, sIdx) => {
+            const isSylCurrent =
+              posMs >= syl.startTimeMs &&
+              (posMs < syl.endTimeMs ||
+                (isCurrentWord && sIdx === visibleSyllables.length - 1));
+            const sylSettled = posMs >= word.endTimeMs;
+
+            return (
+              <ChatAnimatedSyllable
+                key={syl.id ?? `${lineIndex}-w-${wordIndex}-s-${sIdx}`}
+                syllable={syl}
+                isCurrent={isSylCurrent}
+                isSettledInitial={sylSettled}
+                fontSize={fontSize}
+                lineHeight={lineHeight}
+                fontFamily={fontFamily}
+                textColor={textColor}
+                activeTextColor={activeTextColor}
+                glowColor={glowColor}
+              />
+            );
+          })}
+          {trailingSpace ? (
+            <Text style={[styles.wordText, {fontSize, lineHeight, fontFamily}]}>
+              {trailingSpace}
+            </Text>
+          ) : null}
+        </View>
       );
     }
 
@@ -269,7 +382,7 @@ const ChatAnimatedWord: React.FC<ChatAnimatedWordProps> = React.memo(
 );
 
 /**
- * Smooth entrance animation for each arriving bubble container & IPA phoneme sub-detail.
+ * Smooth entrance animation for each arriving bubble or left/right Rich Map Card.
  */
 interface ChatBubbleRowProps {
   descriptor: ChatBubbleDescriptor;
@@ -292,9 +405,8 @@ interface ChatBubbleRowProps {
   audioRouteLabel: string;
   syncLevelLabel: string;
   activeTextColor: string;
-  upcomingTextColor: string;
   glowColor: string;
-  onActiveBubbleLayout?: (lineIndex: number, height: number) => void;
+  onActiveBubbleLayout?: () => void;
 }
 
 const ChatBubbleRow: React.FC<ChatBubbleRowProps> = React.memo(
@@ -319,13 +431,12 @@ const ChatBubbleRow: React.FC<ChatBubbleRowProps> = React.memo(
     audioRouteLabel,
     syncLevelLabel,
     activeTextColor,
-    upcomingTextColor,
     glowColor,
     onActiveBubbleLayout,
   }) => {
     const gradId = useId().replace(/[^a-zA-Z0-9_]/g, '_');
     const rowEnter = useSharedValue(isPast || isPlain ? 1 : 0);
-    const bubbleDim = useSharedValue(isAgedOut ? 0.52 : 1);
+    const bubbleDim = useSharedValue(isAgedOut ? 0.56 : 1);
 
     useEffect(() => {
       if (isPast || isPlain) {
@@ -339,7 +450,7 @@ const ChatBubbleRow: React.FC<ChatBubbleRowProps> = React.memo(
     }, [isPast, isPlain, rowEnter]);
 
     useEffect(() => {
-      bubbleDim.value = withTiming(isAgedOut ? 0.52 : 1, {
+      bubbleDim.value = withTiming(isAgedOut ? 0.56 : 1, {
         duration: 260,
         easing: Easing.inOut(Easing.quad),
       });
@@ -358,8 +469,7 @@ const ChatBubbleRow: React.FC<ChatBubbleRowProps> = React.memo(
 
     const words = useMemo(() => resolveBubbleWords(descriptor.line), [descriptor.line]);
     const revealedCount = useMemo(
-      () =>
-        getRevealedWordCount(words, posMs, displayMode, isPast, isPlain),
+      () => getRevealedWordCount(words, posMs, displayMode, isPast, isPlain),
       [words, posMs, displayMode, isPast, isPlain],
     );
     const visibleWords = useMemo(
@@ -369,9 +479,14 @@ const ChatBubbleRow: React.FC<ChatBubbleRowProps> = React.memo(
 
     const isOutgoing = descriptor.kind === 'outgoing';
     const isRichCard = descriptor.kind === 'rich_card';
+    const isRightSide = descriptor.side === 'right';
 
     const bubbleBg = isRichCard
-      ? isLightTheme
+      ? isRightSide
+        ? isLightTheme
+          ? '#EFF6FF'
+          : '#0B2249'
+        : isLightTheme
         ? '#FFFFFF'
         : '#1B1C20'
       : isOutgoing
@@ -381,22 +496,34 @@ const ChatBubbleRow: React.FC<ChatBubbleRowProps> = React.memo(
       : '#262629';
 
     const settledTextColor =
-      isOutgoing || !isLightTheme ? '#FFFFFF' : '#111827';
-    const activeHighlightColor = isOutgoing
-      ? '#FFFFFF'
-      : activeTextColor;
-    const secondaryColor = isLightTheme ? '#4B5563' : '#9CA3AF';
-    const cardBorderColor = isLightTheme
-      ? 'rgba(15, 23, 42, 0.10)'
-      : 'rgba(255, 255, 255, 0.09)';
+      isOutgoing || (isRichCard && isRightSide && !isLightTheme) || !isLightTheme
+        ? '#FFFFFF'
+        : '#111827';
+    const activeHighlightColor = isOutgoing ? '#FFFFFF' : activeTextColor;
+    const secondaryColor =
+      isRichCard && isRightSide && !isLightTheme
+        ? '#BFDBFE'
+        : isLightTheme
+        ? '#4B5563'
+        : '#9CA3AF';
+    const cardBorderColor =
+      isRichCard && isRightSide
+        ? 'rgba(59, 130, 246, 0.36)'
+        : isLightTheme
+        ? 'rgba(15, 23, 42, 0.10)'
+        : 'rgba(255, 255, 255, 0.09)';
 
-    const spacingBottom = descriptor.isLastInGroup
+    const spacingBottom = isRichCard
       ? compact
-        ? 10
-        : 14
+        ? 16
+        : 24
+      : descriptor.isLastInGroup
+      ? compact
+        ? 14
+        : 20
       : compact
-      ? 4
-      : 6;
+      ? 6
+      : 9;
 
     // Collect IPA phoneme stream when in PHONEME mode
     const phonemeTokens = useMemo(() => {
@@ -424,14 +551,11 @@ const ChatBubbleRow: React.FC<ChatBubbleRowProps> = React.memo(
       return out.slice(-14);
     }, [displayMode, isPast, visibleWords, posMs]);
 
-    const handleRowLayout = useCallback(
-      (e: {nativeEvent: {layout: {height: number}}}) => {
-        if (isActive && onActiveBubbleLayout) {
-          onActiveBubbleLayout(descriptor.lineIndex, e.nativeEvent.layout.height);
-        }
-      },
-      [isActive, onActiveBubbleLayout, descriptor.lineIndex],
-    );
+    const handleRowLayout = useCallback(() => {
+      if (isActive && onActiveBubbleLayout) {
+        onActiveBubbleLayout();
+      }
+    }, [isActive, onActiveBubbleLayout]);
 
     const renderedWordsFlow = (
       <View style={styles.wordsFlow}>
@@ -445,20 +569,19 @@ const ChatBubbleRow: React.FC<ChatBubbleRowProps> = React.memo(
           return (
             <ChatAnimatedWord
               key={word.id ?? `${descriptor.lineIndex}-w-${wIdx}`}
+              lineIndex={descriptor.lineIndex}
               word={word}
               wordIndex={wIdx}
               totalWords={visibleWords.length}
               isCurrentWord={isCurrentWord}
               isBubblePast={isPast}
+              isPlain={isPlain}
               posMs={posMs}
               displayMode={displayMode}
               fontSize={isRichCard ? fontSize + 1 : fontSize}
               fontFamily={fontFamily}
               textColor={settledTextColor}
               activeTextColor={activeHighlightColor}
-              upcomingTextColor={
-                isOutgoing ? 'rgba(255,255,255,0.62)' : upcomingTextColor
-              }
               glowColor={glowColor}
             />
           );
@@ -467,15 +590,22 @@ const ChatBubbleRow: React.FC<ChatBubbleRowProps> = React.memo(
     );
 
     if (isRichCard) {
-      const bannerH = compact ? 74 : 118;
+      const bannerH = compact ? 78 : 124;
+      const routePath =
+        MAP_ROUTE_VARIANTS[descriptor.mapVariant % MAP_ROUTE_VARIANTS.length]!;
+      const pin = MAP_PIN_COORDS[descriptor.mapVariant % MAP_PIN_COORDS.length]!;
+
       return (
         <Animated.View
-          testID={`chat-rich-card-${descriptor.lineIndex}`}
+          testID={`chat-rich-card-${descriptor.side}-${descriptor.lineIndex}`}
           onLayout={handleRowLayout}
           style={[
             styles.rowWrapper,
-            styles.alignLeft,
-            {marginBottom: spacingBottom},
+            isRightSide ? styles.alignRight : styles.alignLeft,
+            {
+              marginTop: compact ? 3 : 6,
+              marginBottom: spacingBottom,
+            },
             rowAnimatedStyle,
           ]}>
           <View
@@ -485,7 +615,7 @@ const ChatBubbleRow: React.FC<ChatBubbleRowProps> = React.memo(
                 backgroundColor: bubbleBg,
                 borderColor: cardBorderColor,
                 maxWidth: compact ? '94%' : '76%',
-                width: compact ? '92%' : 368,
+                width: compact ? '92%' : 374,
               },
             ]}>
             <View style={[styles.richBanner, {height: bannerH}]}>
@@ -508,49 +638,57 @@ const ChatBubbleRow: React.FC<ChatBubbleRowProps> = React.memo(
                   <LinearGradient id={`mapWash-${gradId}`} x1="0" y1="0" x2="1" y2="1">
                     <Stop
                       offset="0%"
-                      stopColor="#0A1A3A"
-                      stopOpacity={artworkUri ? '0.78' : '1'}
+                      stopColor={isRightSide ? '#0A2D6B' : '#0A1A3A'}
+                      stopOpacity={artworkUri ? '0.76' : '1'}
                     />
                     <Stop
                       offset="100%"
-                      stopColor="#060E20"
+                      stopColor={isRightSide ? '#061A42' : '#060E20'}
                       stopOpacity={artworkUri ? '0.86' : '1'}
                     />
                   </LinearGradient>
                   <RadialGradient id={`nodeGlow-${gradId}`} cx="50%" cy="50%" r="45%">
-                    <Stop offset="0%" stopColor="#3B82F6" stopOpacity="0.45" />
+                    <Stop
+                      offset="0%"
+                      stopColor={isRightSide ? '#38BDF8' : '#3B82F6'}
+                      stopOpacity="0.48"
+                    />
                     <Stop offset="100%" stopColor="#0A1A3A" stopOpacity="0" />
                   </RadialGradient>
                 </Defs>
                 <Rect width="360" height="120" fill={`url(#mapWash-${gradId})`} />
                 <Circle cx="180" cy="60" r="65" fill={`url(#nodeGlow-${gradId})`} />
-                {/* Stylized vector street grid matching Verci/Apple Maps aesthetic */}
                 <Line x1="0" y1="28" x2="360" y2="38" stroke="rgba(148,163,184,0.16)" strokeWidth="1" />
                 <Line x1="0" y1="68" x2="360" y2="54" stroke="rgba(148,163,184,0.18)" strokeWidth="1.2" />
                 <Line x1="0" y1="98" x2="360" y2="88" stroke="rgba(148,163,184,0.14)" strokeWidth="1" />
                 <Line x1="65" y1="0" x2="90" y2="120" stroke="rgba(148,163,184,0.15)" strokeWidth="1" />
                 <Line x1="175" y1="0" x2="160" y2="120" stroke="rgba(148,163,184,0.18)" strokeWidth="1.2" />
                 <Line x1="275" y1="0" x2="292" y2="120" stroke="rgba(148,163,184,0.15)" strokeWidth="1" />
-                {/* Glowing blue route trail */}
                 <Path
-                  d="M 22 68 Q 92 40 144 64 T 268 48 L 320 62"
-                  stroke="rgba(59,130,246,0.38)"
+                  d={routePath}
+                  stroke={isRightSide ? 'rgba(56,189,248,0.42)' : 'rgba(59,130,246,0.38)'}
                   strokeWidth="9"
                   strokeLinecap="round"
                   fill="none"
                 />
                 <Path
-                  d="M 22 68 Q 92 40 144 64 T 268 48 L 320 62"
-                  stroke="#3B82F6"
+                  d={routePath}
+                  stroke={isRightSide ? '#38BDF8' : '#3B82F6'}
                   strokeWidth="4"
                   strokeLinecap="round"
                   fill="none"
                 />
-                {/* Route start endpoint pin */}
-                <Circle cx="268" cy="48" r="6" fill="#EF4444" stroke="#FFFFFF" strokeWidth="2" />
+                <Circle
+                  cx={pin.cx}
+                  cy={pin.cy}
+                  r="6"
+                  fill={isRightSide ? '#38BDF8' : '#EF4444'}
+                  stroke="#FFFFFF"
+                  strokeWidth="2"
+                />
               </Svg>
 
-              <RadarBeaconPulse accentColor={accentColor} />
+              <RadarBeaconPulse accentColor={isRightSide ? '#38BDF8' : accentColor} />
 
               <View style={styles.richBannerTopRight}>
                 <Text style={styles.richPillText}>
@@ -572,7 +710,12 @@ const ChatBubbleRow: React.FC<ChatBubbleRowProps> = React.memo(
               ) : null}
 
               <View style={styles.richFooterRow}>
-                <View style={[styles.richFooterDot, {backgroundColor: '#3B82F6'}]} />
+                <View
+                  style={[
+                    styles.richFooterDot,
+                    {backgroundColor: isRightSide ? '#38BDF8' : '#3B82F6'},
+                  ]}
+                />
                 <Text
                   style={[styles.richFooterText, {color: secondaryColor}]}
                   numberOfLines={1}>
@@ -606,8 +749,8 @@ const ChatBubbleRow: React.FC<ChatBubbleRowProps> = React.memo(
                 isOutgoing && descriptor.isLastInGroup ? 6 : 19,
               borderBottomLeftRadius:
                 !isOutgoing && descriptor.isLastInGroup ? 6 : 19,
-              paddingHorizontal: compact ? 12 : 16,
-              paddingVertical: compact ? 8 : 11,
+              paddingHorizontal: compact ? 13 : 17,
+              paddingVertical: compact ? 9 : 12,
             },
           ]}>
           {descriptor.isLastInGroup ? (
@@ -723,7 +866,7 @@ const ChatTypingIndicatorBubble: React.FC<{
       style={[
         styles.rowWrapper,
         isOutgoing ? styles.alignRight : styles.alignLeft,
-        {marginBottom: 10},
+        {marginBottom: 14},
       ]}>
       <View
         style={[
@@ -745,8 +888,9 @@ const ChatTypingIndicatorBubble: React.FC<{
 
 /**
  * DashLock Chat Lyrics Style — Ultra-smooth iMessage-inspired synchronized lyrics
- * with alternating left/right bubbles, curved SVG tails, Rich Track Context Cards,
- * Reanimated UI-thread pop-in word reveals, and real-time audio/provider detailing.
+ * with random left/right bubbles & Rich Map Cards throughout the song,
+ * smooth syllable-by-syllable kinetic typing, automatic scroll-up return to live,
+ * and generous OLED visual spacing.
  */
 export const ChatLyricsView: React.FC<ChatLyricsViewProps> = ({
   document,
@@ -768,9 +912,21 @@ export const ChatLyricsView: React.FC<ChatLyricsViewProps> = ({
 
   const scrollRef = useRef<ScrollView>(null);
   const scrollRafRef = useRef<number | null>(null);
+  const settleScrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const autoReturnTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const scrollMetricsRef = useRef({y: 0, contentHeight: 0, viewportHeight: 0});
+  const isUserDraggingRef = useRef(false);
+  const isScrolledAwayRef = useRef(false);
+  const programmaticScrollUntilRef = useRef(0);
+  const isPlayingRef = useRef(Boolean(session?.isPlaying));
+
+  const [viewportHeight, setViewportHeight] = useState(0);
+  const [showJumpToLive, setShowJumpToLive] = useState(false);
   const [boundaryTick, setBoundaryTick] = useState(0);
   const [dayTimeHeader] = useState(() => formatChatDayTimeStamp());
   const topFadeId = useId().replace(/[^a-zA-Z0-9_]/g, '_');
+
+  isPlayingRef.current = Boolean(session?.isPlaying);
 
   const resolved = useMemo(
     () => resolveLyricsHierarchyForDisplay(document, displayMode),
@@ -825,6 +981,85 @@ export const ChatLyricsView: React.FC<ChatLyricsViewProps> = ({
     [activeDoc],
   );
 
+  // Clean up scroll & auto-return timers on unmount
+  useEffect(() => {
+    return () => {
+      if (scrollRafRef.current !== null) {
+        cancelAnimationFrame(scrollRafRef.current);
+        scrollRafRef.current = null;
+      }
+      if (settleScrollTimerRef.current) {
+        clearTimeout(settleScrollTimerRef.current);
+        settleScrollTimerRef.current = null;
+      }
+      if (autoReturnTimerRef.current) {
+        clearTimeout(autoReturnTimerRef.current);
+        autoReturnTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  const performScrollToBottom = useCallback((animated: boolean) => {
+    programmaticScrollUntilRef.current = Date.now() + 450;
+    const {contentHeight, viewportHeight: vh} = scrollMetricsRef.current;
+    if (contentHeight > 0 && vh > 0) {
+      const targetY = Math.max(0, contentHeight - vh);
+      scrollRef.current?.scrollTo({y: targetY, animated});
+    } else {
+      scrollRef.current?.scrollToEnd({animated});
+    }
+  }, []);
+
+  const scheduleFollowBottom = useCallback(
+    (force = false) => {
+      if (!force && (isUserDraggingRef.current || isScrolledAwayRef.current)) {
+        return;
+      }
+      if (force) {
+        isScrolledAwayRef.current = false;
+        setShowJumpToLive(false);
+        if (autoReturnTimerRef.current) {
+          clearTimeout(autoReturnTimerRef.current);
+          autoReturnTimerRef.current = null;
+        }
+      }
+      if (scrollRafRef.current !== null) {
+        cancelAnimationFrame(scrollRafRef.current);
+      }
+      if (settleScrollTimerRef.current) {
+        clearTimeout(settleScrollTimerRef.current);
+      }
+      scrollRafRef.current = requestAnimationFrame(() => {
+        scrollRafRef.current = null;
+        performScrollToBottom(true);
+      });
+      // Second confirmation pass after Android layout updates newly added bubbles/words
+      settleScrollTimerRef.current = setTimeout(() => {
+        settleScrollTimerRef.current = null;
+        if (!isUserDraggingRef.current && (!isScrolledAwayRef.current || force)) {
+          performScrollToBottom(true);
+        }
+      }, 65);
+    },
+    [performScrollToBottom],
+  );
+
+  const scheduleAutoReturnAfterScroll = useCallback(() => {
+    if (autoReturnTimerRef.current) {
+      clearTimeout(autoReturnTimerRef.current);
+      autoReturnTimerRef.current = null;
+    }
+    if (!isPlayingRef.current || !isScrolledAwayRef.current) {
+      return;
+    }
+    autoReturnTimerRef.current = setTimeout(() => {
+      autoReturnTimerRef.current = null;
+      if (!isUserDraggingRef.current && isPlayingRef.current) {
+        scheduleFollowBottom(true);
+      }
+    }, SCROLL_AUTO_RETURN_DELAY_MS);
+  }, [scheduleFollowBottom]);
+
   // Schedule exact boundary wakeups so words/syllables/bubbles enter on exact beat
   useEffect(() => {
     if (!session?.isPlaying || !activeDoc || isPlain) return;
@@ -852,36 +1087,92 @@ export const ChatLyricsView: React.FC<ChatLyricsViewProps> = ({
     displayMode,
   ]);
 
-  const scrollToBottomSmooth = useCallback(() => {
-    if (scrollRafRef.current !== null) {
-      cancelAnimationFrame(scrollRafRef.current);
-    }
-    scrollRafRef.current = requestAnimationFrame(() => {
-      scrollRafRef.current = null;
-      scrollRef.current?.scrollToEnd({animated: true});
-    });
-  }, []);
-
-  useEffect(() => {
-    return () => {
-      if (scrollRafRef.current !== null) {
-        cancelAnimationFrame(scrollRafRef.current);
-        scrollRafRef.current = null;
-      }
-    };
-  }, []);
-
+  // Follow live lyric lines automatically (and re-snap if user scrolled up briefly while playing)
   const lastTrackedLineRef = useRef(-999);
   useEffect(() => {
     if (effectiveLineIdx !== lastTrackedLineRef.current) {
+      const isSongStartOrSeek = lastTrackedLineRef.current === -999;
       lastTrackedLineRef.current = effectiveLineIdx;
-      scrollToBottomSmooth();
+      // Only pause follow if user is actively holding/within their 1.2s peek window
+      if (!isUserDraggingRef.current && !isScrolledAwayRef.current) {
+        scheduleFollowBottom(isSongStartOrSeek);
+      } else if (isPlayingRef.current && !isUserDraggingRef.current) {
+        scheduleAutoReturnAfterScroll();
+      }
     }
-  }, [effectiveLineIdx, scrollToBottomSmooth]);
+  }, [effectiveLineIdx, scheduleFollowBottom, scheduleAutoReturnAfterScroll]);
+
+  // Reset manual scroll-away state whenever track changes
+  useEffect(() => {
+    lastTrackedLineRef.current = -999;
+    isScrolledAwayRef.current = false;
+    setShowJumpToLive(false);
+    scheduleFollowBottom(true);
+  }, [document, scheduleFollowBottom]);
 
   const handleActiveBubbleLayout = useCallback(() => {
-    scrollToBottomSmooth();
-  }, [scrollToBottomSmooth]);
+    scheduleFollowBottom(false);
+  }, [scheduleFollowBottom]);
+
+  const handleScroll = useCallback(
+    (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const {contentOffset, contentSize, layoutMeasurement} = e.nativeEvent;
+      scrollMetricsRef.current = {
+        y: contentOffset.y,
+        contentHeight: contentSize.height,
+        viewportHeight: layoutMeasurement.height,
+      };
+      const distFromBottom = Math.max(
+        0,
+        contentSize.height - layoutMeasurement.height - contentOffset.y,
+      );
+      if (
+        !isUserDraggingRef.current &&
+        Date.now() < programmaticScrollUntilRef.current
+      ) {
+        if (distFromBottom <= SCROLL_AWAY_THRESHOLD_PX) {
+          isScrolledAwayRef.current = false;
+          setShowJumpToLive(prev => (prev ? false : prev));
+        }
+        return;
+      }
+      const away = distFromBottom > SCROLL_AWAY_THRESHOLD_PX;
+      isScrolledAwayRef.current = away;
+      setShowJumpToLive(prev => (prev === away ? prev : away));
+    },
+    [],
+  );
+
+  const handleScrollBeginDrag = useCallback(() => {
+    isUserDraggingRef.current = true;
+    programmaticScrollUntilRef.current = 0;
+    if (autoReturnTimerRef.current) {
+      clearTimeout(autoReturnTimerRef.current);
+      autoReturnTimerRef.current = null;
+    }
+    if (settleScrollTimerRef.current) {
+      clearTimeout(settleScrollTimerRef.current);
+      settleScrollTimerRef.current = null;
+    }
+  }, []);
+
+  const handleScrollEndDrag = useCallback(() => {
+    isUserDraggingRef.current = false;
+    scheduleAutoReturnAfterScroll();
+  }, [scheduleAutoReturnAfterScroll]);
+
+  const handleMomentumScrollEnd = useCallback(() => {
+    isUserDraggingRef.current = false;
+    scheduleAutoReturnAfterScroll();
+  }, [scheduleAutoReturnAfterScroll]);
+
+  const handleContentSizeChange = useCallback(
+    (_w: number, h: number) => {
+      scrollMetricsRef.current.contentHeight = h;
+      scheduleFollowBottom(false);
+    },
+    [scheduleFollowBottom],
+  );
 
   if (isLoading) {
     return (
@@ -913,7 +1204,6 @@ export const ChatLyricsView: React.FC<ChatLyricsViewProps> = ({
     : Math.max(0, visibleCount - MAX_RENDERED_HISTORY_BUBBLES);
   const renderedBubbles = conversation.slice(windowStart, visibleCount);
 
-  // Determine whether an instrumental gap typing bubble should appear
   const currentBubbleLine =
     effectiveLineIdx >= 0 ? activeDoc.lines[effectiveLineIdx] : undefined;
   const nextBubbleDescriptor =
@@ -959,23 +1249,39 @@ export const ChatLyricsView: React.FC<ChatLyricsViewProps> = ({
     : '#000000';
   const fadeMaskColor = isLightTheme ? '#F2F2F7' : '#000000';
 
+  const bottomBreathingPad = compact
+    ? 38
+    : Math.max(96, Math.round((viewportHeight || 400) * 0.24), insets.bottom + 72);
+
   return (
     <View
       testID="chat-lyrics-view"
+      onLayout={e => {
+        const nextH = e.nativeEvent.layout.height;
+        scrollMetricsRef.current.viewportHeight = nextH;
+        if (Math.abs(nextH - viewportHeight) > 1) {
+          setViewportHeight(nextH);
+        }
+      }}
       style={[styles.container, {backgroundColor: canvasBg}]}>
       <ScrollView
         ref={scrollRef}
         style={styles.scroll}
+        scrollEventThrottle={32}
+        onScroll={handleScroll}
+        onScrollBeginDrag={handleScrollBeginDrag}
+        onScrollEndDrag={handleScrollEndDrag}
+        onMomentumScrollEnd={handleMomentumScrollEnd}
+        onContentSizeChange={handleContentSizeChange}
         contentContainerStyle={[
           styles.scrollContent,
           {
-            paddingTop: compact ? 14 : Math.max(96, insets.top + 80),
-            paddingBottom: compact ? 22 : Math.max(44, insets.bottom + 24),
-            paddingLeft: compact ? 14 : Math.max(28, insets.left + 16),
-            paddingRight: compact ? 14 : Math.max(28, insets.right + 16),
+            paddingTop: compact ? 16 : Math.max(114, insets.top + 88),
+            paddingBottom: bottomBreathingPad,
+            paddingLeft: compact ? 16 : Math.max(36, insets.left + 22),
+            paddingRight: compact ? 16 : Math.max(36, insets.right + 22),
           },
         ]}
-        onContentSizeChange={scrollToBottomSmooth}
         showsVerticalScrollIndicator={false}>
         {/* Top Conversation Timestamp & Real Session Header Card */}
         <View style={[styles.chatHeaderBlock, compact && styles.chatHeaderCompact]}>
@@ -1069,7 +1375,6 @@ export const ChatLyricsView: React.FC<ChatLyricsViewProps> = ({
               audioRouteLabel={audioOutput.bluetoothCodec || audioOutput.deviceName || ''}
               syncLevelLabel={`${syncLevelLabel} SYNC`}
               activeTextColor={resolvedColors.activeColor}
-              upcomingTextColor={resolvedColors.upcomingColor}
               glowColor={resolvedColors.glowColor}
               onActiveBubbleLayout={
                 listIdx === renderedBubbles.length - 1 ? handleActiveBubbleLayout : undefined
@@ -1095,6 +1400,30 @@ export const ChatLyricsView: React.FC<ChatLyricsViewProps> = ({
         ) : null}
       </ScrollView>
 
+      {/* Instant Jump-to-Live button whenever user scrolled up to read earlier messages */}
+      {showJumpToLive ? (
+        <View pointerEvents="box-none" style={styles.jumpPillOverlay}>
+          <Pressable
+            testID="chat-jump-to-live"
+            accessibilityRole="button"
+            accessibilityLabel="Jump to current lyrics"
+            onPress={() => scheduleFollowBottom(true)}
+            style={[
+              styles.jumpPillBtn,
+              {
+                backgroundColor: isLightTheme
+                  ? 'rgba(255,255,255,0.92)'
+                  : 'rgba(28, 28, 32, 0.92)',
+                borderColor: isLightTheme
+                  ? 'rgba(10,132,255,0.35)'
+                  : 'rgba(10,132,255,0.55)',
+              },
+            ]}>
+            <Text style={styles.jumpPillText}>↓ Current Lyrics</Text>
+          </Pressable>
+        </View>
+      ) : null}
+
       {/* Top soft fade vignette matching Verci scrolling fade */}
       <View
         pointerEvents="none"
@@ -1102,8 +1431,12 @@ export const ChatLyricsView: React.FC<ChatLyricsViewProps> = ({
         <Svg width="100%" height="100%" preserveAspectRatio="none">
           <Defs>
             <LinearGradient id={`topFade-${topFadeId}`} x1="0" y1="0" x2="0" y2="1">
-              <Stop offset="0%" stopColor={fadeMaskColor} stopOpacity="0.96" />
-              <Stop offset="58%" stopColor={fadeMaskColor} stopOpacity="0.58" />
+              <Stop
+                offset="0%"
+                stopColor={fadeMaskColor}
+                stopOpacity={hasExternalBgEffect ? '0.78' : '0.96'}
+              />
+              <Stop offset="58%" stopColor={fadeMaskColor} stopOpacity="0.54" />
               <Stop offset="100%" stopColor={fadeMaskColor} stopOpacity="0" />
             </LinearGradient>
           </Defs>
@@ -1128,12 +1461,12 @@ const styles = StyleSheet.create({
   },
   chatHeaderBlock: {
     alignItems: 'center',
-    marginBottom: 16,
-    gap: 8,
+    marginBottom: 22,
+    gap: 10,
   },
   chatHeaderCompact: {
-    marginBottom: 8,
-    gap: 4,
+    marginBottom: 10,
+    gap: 5,
   },
   dayStampText: {
     fontSize: 11,
@@ -1144,8 +1477,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
     borderRadius: 999,
     borderWidth: 1,
     maxWidth: '88%',
@@ -1208,11 +1541,22 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     alignItems: 'baseline',
+    rowGap: 3,
   },
   wordInlineWrapper: {
     flexDirection: 'row',
     alignItems: 'baseline',
     maxWidth: '100%',
+  },
+  syllableWordCluster: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    flexWrap: 'nowrap',
+    maxWidth: '100%',
+  },
+  syllableInlineItem: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
   },
   wordText: {
     letterSpacing: -0.2,
@@ -1228,7 +1572,7 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   receiptText: {
-    marginTop: 3,
+    marginTop: 4,
     marginRight: 4,
     fontSize: 10,
     fontWeight: '600',
@@ -1296,16 +1640,16 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   richCardBody: {
-    paddingHorizontal: 14,
-    paddingTop: 12,
-    paddingBottom: 12,
-    gap: 6,
+    paddingHorizontal: 16,
+    paddingTop: 14,
+    paddingBottom: 14,
+    gap: 7,
   },
   richCardBodyCompact: {
-    paddingHorizontal: 12,
-    paddingTop: 9,
-    paddingBottom: 9,
-    gap: 4,
+    paddingHorizontal: 13,
+    paddingTop: 10,
+    paddingBottom: 10,
+    gap: 5,
   },
   richFooterRow: {
     flexDirection: 'row',
@@ -1345,6 +1689,26 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '600',
     marginLeft: 4,
+  },
+  jumpPillOverlay: {
+    position: 'absolute',
+    bottom: 18,
+    left: 0,
+    right: 0,
+    alignItems: 'center',
+    zIndex: 8,
+  },
+  jumpPillBtn: {
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  jumpPillText: {
+    color: '#0A84FF',
+    fontSize: 12,
+    fontWeight: '800',
+    letterSpacing: 0.3,
   },
   topFadeMask: {
     position: 'absolute',
