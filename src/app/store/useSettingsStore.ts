@@ -14,6 +14,10 @@ import {
 } from '@/core/types';
 import {DashLockNative} from '@/native/android/DashLockNative';
 import {normalizeLyricsFontFamily} from '@/features/lyrics/synchronization/lyricsFontResolver';
+import {
+  generateRandomBackgroundPalette,
+  normalizeRandomBackgroundPalette,
+} from '@/features/standby/utils/backgroundPalette';
 import {normalizeVisualEffectType} from '@/features/standby/utils/lyricsEnergy';
 import {readJsonStorage, writeJsonStorage} from '@/services/storage/mmkvStorage';
 import {create} from 'zustand';
@@ -22,19 +26,10 @@ const STORAGE_KEY = 'dashlock.settings.v2';
 
 export const DEFAULT_VISUAL_EFFECTS: VisualEffectsSettings = {
   enabled: true,
-  effectType: 'fluid_flow',
-  glowIntensity: 0.78,
-  backgroundBlur: 0.7,
-  particleDensity: 0.65,
-  animationSpeed: 1.0,
-  colorIntensity: 0.85,
-  useArtworkColors: true,
-  dynamicAccentColor: true,
-  backgroundOpacity: 0.9,
-  amoledOptimized: true,
-  performanceMode: false,
-  reactToLyricsSpeed: true,
-  showOnLyricsCard: true,
+  effectType: 'reference_gradient',
+  randomPalette: generateRandomBackgroundPalette(1_735_689_600_000),
+  grainIntensity: 0.055,
+  transitionDurationMs: 680,
 };
 
 interface PersistedSettings {
@@ -136,10 +131,21 @@ const upgradedFontStyle: LyricsStyleSettings = {
       : normalizeLyricsFontFamily(rawStyle.fontFamily),
 };
 
+const rawVisualEffects = rawInitialPersisted.visualEffects as Partial<VisualEffectsSettings> | undefined;
 const upgradedVisualEffects: VisualEffectsSettings = {
-  ...DEFAULT_VISUAL_EFFECTS,
-  ...(rawInitialPersisted.visualEffects ?? {}),
-  effectType: normalizeVisualEffectType(rawInitialPersisted.visualEffects?.effectType),
+  // The former enable switch was an implicit version of None. Persisted values now migrate to
+  // a concrete selection so the background layer can always own the exact black fallback.
+  enabled: true,
+  effectType: normalizeVisualEffectType(rawVisualEffects?.effectType),
+  randomPalette: normalizeRandomBackgroundPalette(rawVisualEffects?.randomPalette),
+  grainIntensity:
+    typeof rawVisualEffects?.grainIntensity === 'number'
+      ? Math.min(0.12, Math.max(0, rawVisualEffects.grainIntensity))
+      : DEFAULT_VISUAL_EFFECTS.grainIntensity,
+  transitionDurationMs:
+    typeof rawVisualEffects?.transitionDurationMs === 'number'
+      ? Math.min(1_400, Math.max(240, Math.round(rawVisualEffects.transitionDurationMs)))
+      : DEFAULT_VISUAL_EFFECTS.transitionDurationMs,
 };
 
 const initialPersisted: PersistedSettings = {
@@ -153,6 +159,7 @@ interface SettingsStore extends PersistedSettings {
   updateSettings(patch: Partial<PersistedSettings>): void;
   updateLyricsStyle(patch: Partial<LyricsStyleSettings>): void;
   updateVisualEffects(patch: Partial<VisualEffectsSettings>): void;
+  regenerateRandomBackground(): void;
   selectProfile(profileId: string): void;
   updateActiveWidgets(widgets: WidgetConfig[]): void;
   saveCurrentAsProfile(name: string): void;
@@ -210,7 +217,44 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
 
   updateVisualEffects: patch => {
     set(state => {
-      const visualEffects = {...state.visualEffects, ...patch};
+      const visualEffects: VisualEffectsSettings = {
+        ...state.visualEffects,
+        ...patch,
+        enabled: true,
+        effectType: normalizeVisualEffectType(patch.effectType ?? state.visualEffects.effectType),
+        randomPalette: normalizeRandomBackgroundPalette(
+          patch.randomPalette ?? state.visualEffects.randomPalette,
+        ),
+        grainIntensity: Math.min(
+          0.12,
+          Math.max(0, patch.grainIntensity ?? state.visualEffects.grainIntensity),
+        ),
+        transitionDurationMs: Math.min(
+          1_400,
+          Math.max(
+            240,
+            Math.round(patch.transitionDurationMs ?? state.visualEffects.transitionDurationMs),
+          ),
+        ),
+      };
+      const next = {...state, visualEffects};
+      persist(extractPersisted(next));
+      return {visualEffects};
+    });
+  },
+
+  regenerateRandomBackground: () => {
+    set(state => {
+      const nextSeed = Math.max(
+        Date.now(),
+        (state.visualEffects.randomPalette?.generatedAt ?? 0) + 1,
+      );
+      const visualEffects: VisualEffectsSettings = {
+        ...state.visualEffects,
+        enabled: true,
+        effectType: 'random',
+        randomPalette: generateRandomBackgroundPalette(nextSeed),
+      };
       const next = {...state, visualEffects};
       persist(extractPersisted(next));
       return {visualEffects};

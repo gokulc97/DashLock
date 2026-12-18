@@ -78,6 +78,7 @@ export const LyricsAnimationStudioScreen: React.FC = () => {
   const updateSettings = useSettingsStore(s => s.updateSettings);
   const updateLyricsStyle = useSettingsStore(s => s.updateLyricsStyle);
   const updateVisualEffects = useSettingsStore(s => s.updateVisualEffects);
+  const regenerateRandomBackground = useSettingsStore(s => s.regenerateRandomBackground);
 
   const effectivePresentation = normalizeFullScreenStyle(presentation);
   const activeEffectType = normalizeVisualEffectType(visualEffects.effectType);
@@ -287,10 +288,10 @@ export const LyricsAnimationStudioScreen: React.FC = () => {
 
         <View style={styles.swatchSection}>
           <Text style={[styles.swatchLabel, {color: theme.textPrimary}]}>
-            BACKGROUND EFFECT (70% BLACK · 30% COLOR)
+            BACKGROUND VISUAL
           </Text>
           <Text style={{color: theme.textSecondary, fontSize: 11}}>
-            Applies to Full Lyrics & Dashboard Lyrics Card background, reacting to fast words.
+            Applies a static cinematic treatment behind Full Lyrics and the Dashboard Lyrics Card.
           </Text>
           <View style={styles.row}>
             {VISUAL_EFFECT_OPTIONS.map(ef => {
@@ -300,7 +301,9 @@ export const LyricsAnimationStudioScreen: React.FC = () => {
                   key={ef.id}
                   testID={`studio-effect-${ef.id}`}
                   onPress={() =>
-                    updateVisualEffects({effectType: ef.id, enabled: ef.id !== 'none'})
+                    ef.id === 'random'
+                      ? regenerateRandomBackground()
+                      : updateVisualEffects({effectType: ef.id})
                   }
                   style={[
                     styles.fontChip,
@@ -321,6 +324,17 @@ export const LyricsAnimationStudioScreen: React.FC = () => {
               );
             })}
           </View>
+          {activeEffectType === 'random' ? (
+            <Pressable
+              testID="studio-regenerate-random-background"
+              accessibilityRole="button"
+              onPress={regenerateRandomBackground}
+              style={[styles.fontChip, {alignSelf: 'flex-start', backgroundColor: theme.surfaceElevated, borderColor: theme.cardBorder}]}>
+              <Text style={{color: theme.textPrimary, fontSize: 11, fontWeight: '800'}}>
+                Generate another palette
+              </Text>
+            </Pressable>
+          ) : null}
         </View>
 
         <View style={styles.switchRow}>

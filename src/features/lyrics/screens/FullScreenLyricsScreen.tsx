@@ -55,10 +55,10 @@ export const FullScreenLyricsScreen: React.FC<Props> = ({navigation}) => {
   const lyricsStyle = useSettingsStore(s => s.lyricsStyle);
   const presentation = useSettingsStore(s => s.lyricsPresentation);
   const displayMode = useSettingsStore(s => s.lyricsDisplayMode);
-  const visualEffectEnabled = useSettingsStore(s => s.visualEffects.enabled);
   const visualEffectTypeRaw = useSettingsStore(s => s.visualEffects.effectType);
   const updateSettings = useSettingsStore(s => s.updateSettings);
   const updateVisualEffects = useSettingsStore(s => s.updateVisualEffects);
+  const regenerateRandomBackground = useSettingsStore(s => s.regenerateRandomBackground);
 
   const [controlsVisible, setControlsVisible] = useState(true);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -75,9 +75,7 @@ export const FullScreenLyricsScreen: React.FC<Props> = ({navigation}) => {
 
   const effectivePresentation = normalizeFullScreenStyle(presentation);
   const styleLabel = getFullScreenStyleLabel(effectivePresentation);
-  const activeVisualEffect = visualEffectEnabled
-    ? normalizeVisualEffectType(visualEffectTypeRaw)
-    : 'none';
+  const activeVisualEffect = normalizeVisualEffectType(visualEffectTypeRaw);
   const activeVisualOption =
     VISUAL_EFFECT_OPTIONS.find(o => o.id === activeVisualEffect) ??
     VISUAL_EFFECT_OPTIONS[VISUAL_EFFECT_OPTIONS.length - 1]!;
@@ -425,7 +423,7 @@ export const FullScreenLyricsScreen: React.FC<Props> = ({navigation}) => {
                 <View style={styles.menuItemLeft}>
                   <Text style={[styles.menuGlyph, {color: theme.accent}]}>◈</Text>
                   <Text style={[styles.menuItemText, {color: theme.textPrimary}]}>
-                    Visual Effects
+                    Background Visuals
                   </Text>
                 </View>
                 <View style={styles.expanderRight}>
@@ -457,10 +455,9 @@ export const FullScreenLyricsScreen: React.FC<Props> = ({navigation}) => {
                           testID={`menu-visual-${opt.id}`}
                           accessibilityRole="button"
                           onPress={() =>
-                            updateVisualEffects({
-                              effectType: opt.id,
-                              enabled: opt.id !== 'none',
-                            })
+                            opt.id === 'random'
+                              ? regenerateRandomBackground()
+                              : updateVisualEffects({effectType: opt.id})
                           }
                           style={[
                             styles.menuChip,

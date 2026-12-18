@@ -1,6 +1,7 @@
 import React from 'react';
 import {Pressable, ScrollView, StyleSheet, Switch, Text, View} from 'react-native';
 import {useSettingsStore} from '@/app/store/useSettingsStore';
+import {useMusicStore} from '@/app/store/useMusicStore';
 import {useSafeInsets} from '@/core/hooks/useSafeInsets';
 import {useTheme} from '@/core/theme/ThemeContext';
 import {radii, spacing} from '@/core/theme/tokens';
@@ -33,6 +34,9 @@ export const ThemeStudioScreen: React.FC = () => {
   const updateSettings = useSettingsStore(s => s.updateSettings);
   const updateLyricsStyle = useSettingsStore(s => s.updateLyricsStyle);
   const updateVisualEffects = useSettingsStore(s => s.updateVisualEffects);
+  const regenerateRandomBackground = useSettingsStore(s => s.regenerateRandomBackground);
+  const artworkPrimary = useMusicStore(s => s.session?.artworkPrimaryColor);
+  const artworkSecondary = useMusicStore(s => s.session?.artworkSecondaryColor);
 
   const activeEffectType = normalizeVisualEffectType(visualEffects.effectType);
   const activeOption =
@@ -101,19 +105,19 @@ export const ThemeStudioScreen: React.FC = () => {
         ))}
       </View>
 
-      <Text style={[styles.section, {color: theme.textMuted}]}>MUSIC VISUAL EFFECTS (70% BLACK · 30% COLOR)</Text>
+      <Text style={[styles.section, {color: theme.textMuted}]}>LYRICS BACKGROUND</Text>
       <View
         style={[
           styles.effectPreviewCard,
           {
-            backgroundColor: activeEffectType === 'none' ? theme.surface : '#000000',
+            backgroundColor: '#000000',
             borderColor: theme.cardBorder,
           },
         ]}>
         <MusicVisualEffectsLayer
           variant="card"
           previewEffectType={activeEffectType}
-          forceEnable={visualEffects.enabled && activeEffectType !== 'none'}
+          forceEnable
         />
         <View style={styles.effectPreviewOverlay}>
           <Text style={{color: theme.accent, fontSize: 10, fontWeight: '900', letterSpacing: 1.1}}>
@@ -135,66 +139,7 @@ export const ThemeStudioScreen: React.FC = () => {
         </View>
       </View>
 
-      <View style={[styles.card, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
-        <View style={styles.switchRow}>
-          <Text style={{color: theme.textPrimary, fontWeight: '700'}}>Enable Visual Effects</Text>
-          <Switch
-            value={visualEffects.enabled}
-            onValueChange={v => updateVisualEffects({enabled: v})}
-          />
-        </View>
-        <View style={styles.switchRow}>
-          <Text style={{color: theme.textPrimary, fontWeight: '700'}}>Dashboard Lyrics Card Effect</Text>
-          <Switch
-            value={visualEffects.showOnLyricsCard !== false}
-            onValueChange={v => updateVisualEffects({showOnLyricsCard: v})}
-          />
-        </View>
-        <View style={styles.switchRow}>
-          <Text style={{color: theme.textPrimary, fontWeight: '700'}}>React to Fast Lyrics Speed</Text>
-          <Switch
-            value={visualEffects.reactToLyricsSpeed !== false}
-            onValueChange={v => updateVisualEffects({reactToLyricsSpeed: v})}
-          />
-        </View>
-        <View style={styles.switchRow}>
-          <Text style={{color: theme.textPrimary, fontWeight: '700'}}>Extract Album Artwork Colors</Text>
-          <Switch
-            value={visualEffects.useArtworkColors}
-            onValueChange={v => updateVisualEffects({useArtworkColors: v})}
-          />
-        </View>
-        <View style={styles.switchRow}>
-          <Text style={{color: theme.textPrimary, fontWeight: '700'}}>Performance Mode (Reduced Layers)</Text>
-          <Switch
-            value={visualEffects.performanceMode}
-            onValueChange={v => updateVisualEffects({performanceMode: v})}
-          />
-        </View>
-        <View style={styles.switchRow}>
-          <Text style={{color: theme.textPrimary, fontWeight: '700'}}>
-            Color Mix Intensity: {Math.round(visualEffects.colorIntensity * 100)}%
-          </Text>
-          <View style={styles.row}>
-            <Pressable
-              onPress={() =>
-                updateVisualEffects({colorIntensity: Math.max(0.2, Number((visualEffects.colorIntensity - 0.15).toFixed(2)))})
-              }
-              style={[styles.stepBtn, {backgroundColor: theme.surfaceElevated}]}>
-              <Text style={{color: theme.textPrimary, fontWeight: '800'}}>-</Text>
-            </Pressable>
-            <Pressable
-              onPress={() =>
-                updateVisualEffects({colorIntensity: Math.min(1, Number((visualEffects.colorIntensity + 0.15).toFixed(2)))})
-              }
-              style={[styles.stepBtn, {backgroundColor: theme.surfaceElevated}]}>
-              <Text style={{color: theme.textPrimary, fontWeight: '800'}}>+</Text>
-            </Pressable>
-          </View>
-        </View>
-      </View>
-
-      <View style={styles.row}>
+      <View style={styles.backgroundOptionGrid}>
         {VISUAL_EFFECT_OPTIONS.map(ef => {
           const active = activeEffectType === ef.id;
           return (
@@ -203,21 +148,78 @@ export const ThemeStudioScreen: React.FC = () => {
               testID={`theme-effect-${ef.id}`}
               accessibilityRole="button"
               accessibilityLabel={`Visual Effect ${ef.label}`}
-              onPress={() => updateVisualEffects({effectType: ef.id, enabled: ef.id !== 'none'})}
+              onPress={() =>
+                ef.id === 'random'
+                  ? regenerateRandomBackground()
+                  : updateVisualEffects({effectType: ef.id})
+              }
               style={[
-                styles.chip,
+                styles.backgroundOption,
                 {
-                  backgroundColor: active ? theme.accent : theme.surface,
+                  backgroundColor: theme.surface,
                   borderColor: active ? theme.accent : theme.cardBorder,
+                  borderWidth: active ? 2 : 1,
                 },
               ]}>
-              <Text style={{color: active ? '#FFFFFF' : theme.textPrimary, fontSize: 12, fontWeight: '800'}}>
+              <View style={styles.backgroundThumbnail}>
+                <MusicVisualEffectsLayer
+                  variant="card"
+                  previewEffectType={ef.id}
+                  forceEnable
+                />
+                <Text style={styles.thumbnailSample}>Aa</Text>
+              </View>
+              <Text style={{color: theme.textPrimary, fontSize: 12, fontWeight: '800'}}>
                 {ef.label}
+              </Text>
+              <Text style={{color: theme.textSecondary, fontSize: 10, lineHeight: 14}}>
+                {ef.desc}
               </Text>
             </Pressable>
           );
         })}
       </View>
+
+      {activeEffectType === 'album_art_generated' ? (
+        <View
+          testID="theme-album-art-palette"
+          style={[styles.paletteInfo, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
+          <Text style={{color: theme.textPrimary, fontSize: 12, fontWeight: '800'}}>
+            Album artwork palette
+          </Text>
+          {artworkPrimary && artworkSecondary ? (
+            <View style={styles.paletteRow}>
+              <View style={[styles.paletteDot, {backgroundColor: artworkPrimary}]} />
+              <View style={[styles.paletteDot, {backgroundColor: artworkSecondary}]} />
+              <Text style={{color: theme.textSecondary, fontSize: 11}}>
+                Two dominant colours · black foundation
+              </Text>
+            </View>
+          ) : (
+            <Text style={{color: theme.textSecondary, fontSize: 11}}>
+              Waiting for artwork — Reference Gradient is used until it is available.
+            </Text>
+          )}
+        </View>
+      ) : null}
+
+      {activeEffectType === 'random' ? (
+        <Pressable
+          testID="theme-regenerate-random-background"
+          accessibilityRole="button"
+          accessibilityLabel="Generate another random lyrics background"
+          onPress={regenerateRandomBackground}
+          style={[styles.regenerateButton, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
+          <View style={styles.paletteRow}>
+            <View style={[styles.paletteDot, {backgroundColor: visualEffects.randomPalette.primary}]} />
+            <View style={[styles.paletteDot, {backgroundColor: visualEffects.randomPalette.secondary}]} />
+            <Text style={{color: theme.textPrimary, fontSize: 12, fontWeight: '800'}}>
+              Generate another palette
+            </Text>
+          </View>
+          <Text style={{color: theme.accent, fontSize: 16, fontWeight: '800'}}>↻</Text>
+        </Pressable>
+      ) : null}
 
       <Text style={[styles.section, {color: theme.textMuted}]}>LYRICS TYPOGRAPHY</Text>
       <View style={[styles.card, {backgroundColor: theme.surface, borderColor: theme.cardBorder}]}>
@@ -347,6 +349,35 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     alignItems: 'center',
     gap: 4,
+  },
+  backgroundOptionGrid: {flexDirection: 'row', flexWrap: 'wrap', gap: 10},
+  backgroundOption: {
+    width: '48%',
+    minHeight: 142,
+    borderRadius: radii.md,
+    padding: 8,
+    gap: 6,
+  },
+  backgroundThumbnail: {
+    height: 62,
+    borderRadius: radii.sm,
+    overflow: 'hidden',
+    backgroundColor: '#000000',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  thumbnailSample: {color: '#FFFFFF', fontSize: 18, fontWeight: '900'},
+  paletteInfo: {borderWidth: 1, borderRadius: radii.md, padding: spacing.md, gap: 8},
+  paletteRow: {flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1},
+  paletteDot: {width: 20, height: 20, borderRadius: 10, borderWidth: 1, borderColor: 'rgba(255,255,255,0.32)'},
+  regenerateButton: {
+    borderWidth: 1,
+    borderRadius: radii.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
   },
   swatch: {width: 40, height: 40, borderRadius: 20},
   card: {borderWidth: 1, borderRadius: radii.md, padding: spacing.md, gap: 14},

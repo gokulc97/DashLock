@@ -751,11 +751,11 @@ describe('StandBy Lyrics Panel 4-Mode Sync & Hierarchy Resolver', () => {
       act(() => findBtn('menu-style-apple_music')!.props.onPress());
       expect(useSettingsStore.getState().lyricsPresentation).toBe('apple_music');
 
-      // Expand Visual Effects & select Moving Grid
+      // Expand Background Visuals & select the reference treatment.
       act(() => findBtn('fullscreen-menu-visual-mode-expander')!.props.onPress());
       expect(findView('fullscreen-menu-visual-mode-content')).toHaveLength(1);
-      act(() => findBtn('menu-visual-moving_grid')!.props.onPress());
-      expect(useSettingsStore.getState().visualEffects.effectType).toBe('moving_grid');
+      act(() => findBtn('menu-visual-reference_gradient')!.props.onPress());
+      expect(useSettingsStore.getState().visualEffects.effectType).toBe('reference_gradient');
       expect(useSettingsStore.getState().visualEffects.enabled).toBe(true);
 
       // Navigate to Studio from menu

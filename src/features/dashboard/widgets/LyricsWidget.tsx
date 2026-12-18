@@ -21,13 +21,8 @@ export const LyricsWidget: React.FC<LyricsWidgetProps> = ({onOpenFullScreen}) =>
   const lyricsStyle = useSettingsStore(s => s.lyricsStyle);
   const presentation = useSettingsStore(s => s.lyricsPresentation);
   const displayMode = useSettingsStore(s => s.lyricsDisplayMode);
-  const visualEffects = useSettingsStore(s => s.visualEffects);
 
   const hasVisibleLyrics = Boolean(document && document.lines.length > 0 && !error && !isLoading);
-  const hasCardEffect =
-    visualEffects.enabled &&
-    visualEffects.showOnLyricsCard !== false &&
-    visualEffects.effectType !== 'none';
 
   return (
     <View
@@ -35,12 +30,13 @@ export const LyricsWidget: React.FC<LyricsWidgetProps> = ({onOpenFullScreen}) =>
       style={[
         styles.card,
         {
-          backgroundColor: hasCardEffect ? '#000000' : theme.surface,
+          // The shared renderer owns every explicit background option, including true-black None.
+          backgroundColor: '#000000',
           borderColor: theme.cardBorder,
           borderRadius: radii.lg,
         },
       ]}>
-      {hasCardEffect ? <MusicVisualEffectsLayer variant="card" /> : null}
+      <MusicVisualEffectsLayer variant="card" />
       <View style={styles.header}>
         {hasVisibleLyrics ? <SyncLevelSelector mode={displayMode} compact /> : <View />}
 

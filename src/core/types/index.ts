@@ -85,28 +85,31 @@ export interface LyricsStyleSettings {
   backgroundOpacity: number;
 }
 
+/** The only supported lyrics-background treatments. */
 export type VisualEffectType =
-  | 'fluid_flow'
-  | 'moving_grid'
-  | 'solid_prism'
-  | 'chromatic_horizon'
-  | 'neon_scanlines'
-  | 'vector_lattice'
-  | 'none';
+  | 'none'
+  | 'reference_gradient'
+  | 'album_art_generated'
+  | 'random';
+
+/**
+ * A persisted, pre-generated two-colour palette. Black is deliberately not stored here:
+ * it is the fixed foundation of every cinematic background renderer.
+ */
+export interface GeneratedBackgroundPalette {
+  id: string;
+  primary: string;
+  secondary: string;
+  generatedAt: number;
+}
 
 export interface VisualEffectsSettings {
+  /** Retained for backwards-compatible persisted settings; the UI selects an explicit mode. */
   enabled: boolean;
   effectType: VisualEffectType;
-  glowIntensity: number; // 0..1
-  backgroundBlur: number; // 0..1
-  particleDensity: number; // 0.2..1
-  animationSpeed: number; // 0.5..2
-  colorIntensity: number; // 0..1
-  useArtworkColors: boolean;
-  dynamicAccentColor: boolean;
-  backgroundOpacity: number; // 0..1
-  amoledOptimized: boolean;
-  performanceMode: boolean;
-  reactToLyricsSpeed?: boolean;
-  showOnLyricsCard?: boolean;
+  /** Stable until the user explicitly regenerates Random. */
+  randomPalette: GeneratedBackgroundPalette;
+  /** Kept internal rather than exposed as extra UI clutter. */
+  grainIntensity: number; // 0..1
+  transitionDurationMs: number;
 }

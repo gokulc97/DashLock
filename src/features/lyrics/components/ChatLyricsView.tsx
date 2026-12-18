@@ -1555,7 +1555,6 @@ export const ChatLyricsView: React.FC<ChatLyricsViewProps> = React.memo(
     const lyricsSyncOffsetMs = useSettingsStore(s => s.lyricsSyncOffsetMs);
     const audioDeviceName = useSystemStore(s => s.audioOutput.deviceName);
     const audioCodec = useSystemStore(s => s.audioOutput.bluetoothCodec);
-    const effectsEnabled = useSettingsStore(s => s.visualEffects.enabled);
     const effectsType = useSettingsStore(s => s.visualEffects.effectType);
 
     const flatListRef = useRef<FlatList<ChatBubbleDescriptor>>(null);
@@ -1831,7 +1830,9 @@ export const ChatLyricsView: React.FC<ChatLyricsViewProps> = React.memo(
     const nextDescriptor =
       visibleCount < conversation.length ? conversation[visibleCount] : undefined;
 
-    const hasExternalBgEffect = effectsEnabled && effectsType !== 'none';
+    // The shared background layer is always mounted. Only the explicit None option should make
+    // this canvas supply its own black surface; all cinematic modes stay behind chat content.
+    const hasExternalBgEffect = effectsType !== 'none';
     const canvasBg = isLightTheme
       ? '#F2F2F7'
       : hasExternalBgEffect
