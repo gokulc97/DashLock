@@ -4,7 +4,7 @@ android/app/build/
 android/build/
 android/local.properties
 *.keystore
-!debug.keystore
+*.jks
 .DS_Store
 coverage/
 .env
